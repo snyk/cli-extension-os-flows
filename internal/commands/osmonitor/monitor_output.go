@@ -1,7 +1,9 @@
 package osmonitor
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
@@ -13,14 +15,11 @@ import (
 	"github.com/snyk/cli-extension-os-flows/internal/commands/cmdctx"
 	"github.com/snyk/cli-extension-os-flows/internal/commands/ostest"
 	"github.com/snyk/cli-extension-os-flows/internal/common"
+	"github.com/snyk/cli-extension-os-flows/internal/presenters"
 )
 
-const (
-	monitorSeparator     = "\n-------------------------------------------------------\n"
-	monitorNotifications = "Notifications about newly disclosed issues related to these dependencies will be emailed to you.\n"
-	// TODO(OSF-513): use the snapshot ID once the test API returns it.
-	placeholderSnapshotID = "00000000-0000-0000-0000-000000000000"
-)
+// TODO(OSF-513): use the snapshot ID once the test API returns it.
+const placeholderSnapshotID = "00000000-0000-0000-0000-000000000000"
 
 type monitoredProject struct {
 	path      string
@@ -109,7 +108,7 @@ func projectName(dg common.DepgraphWithIdentity) string {
 	return dg.Identity.Name
 }
 
-func monitorOutputData(ctx context.Context, projects []monitoredProject) workflow.Data {
+func monitorOutputData(ctx context.Context, projects []monitoredProject) (workflow.Data, error) {
 	cfg := cmdctx.Config(ctx)
 	progressBar := cmdctx.ProgressBar(ctx)
 
@@ -122,24 +121,19 @@ func monitorOutputData(ctx context.Context, projects []monitoredProject) workflo
 	}
 	appURL := strings.TrimSuffix(cfg.GetString(configuration.WEB_APP_URL), "/")
 
-	return ostest.NewWorkflowData("text/plain", []byte(formatMonitorOutput(projects, appURL, orgSlugOrID)))
-}
-
-func formatMonitorOutput(projects []monitoredProject, appURL, orgSlugOrID string) string {
-	blocks := make([]string, 0, len(projects))
+	presented := make([]presenters.MonitoredProject, 0, len(projects))
 	for _, project := range projects {
-		humanReadableName := project.path
-		if project.name != "" {
-			humanReadableName += " (" + project.name + ")"
-		}
-
-		var block strings.Builder
-		block.WriteString("\nMonitoring " + humanReadableName + "...\n\n")
+		var snapshotURL string
 		if project.projectID != nil {
-			block.WriteString("Explore this snapshot at " + appURL + "/org/" + orgSlugOrID + "/project/" + project.projectID.String() + "/history/" + placeholderSnapshotID + "\n\n")
+			snapshotURL = appURL + "/org/" + orgSlugOrID + "/project/" + project.projectID.String() + "/history/" + placeholderSnapshotID
 		}
-		block.WriteString(monitorNotifications)
-		blocks = append(blocks, block.String())
+		presented = append(presented, presenters.MonitoredProject{Path: project.path, Name: project.name, SnapshotURL: snapshotURL})
 	}
-	return strings.Join(blocks, "\n"+monitorSeparator)
+
+	var out bytes.Buffer
+	if err := presenters.RenderMonitorOutput(&out, presented); err != nil {
+		return nil, fmt.Errorf("failed to render monitor output: %w", err)
+	}
+
+	return ostest.NewWorkflowData("text/plain", out.Bytes()), nil
 }

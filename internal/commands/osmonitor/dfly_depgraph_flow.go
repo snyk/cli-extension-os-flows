@@ -64,7 +64,11 @@ func RunDflyMonitorFlow(
 		return handleDflyOutput(ctx, allWfData)
 	}
 
-	return []workflow.Data{monitorOutputData(ctx, projects)}, nil
+	outputData, err := monitorOutputData(ctx, projects)
+	if err != nil {
+		return nil, err
+	}
+	return []workflow.Data{outputData}, nil
 }
 
 func handleDflyOutput(ctx context.Context, outputData []workflow.Data) ([]workflow.Data, error) {

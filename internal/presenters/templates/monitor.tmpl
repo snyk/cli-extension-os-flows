@@ -1,0 +1,11 @@
+{{- range $i, $p := . }}
+{{- if $i }}
+
+-------------------------------------------------------
+{{ end }}
+Monitoring {{ $p.Path }}{{ with $p.Name }} ({{ . }}){{ end }}...
+
+{{ with $p.SnapshotURL }}Explore this snapshot at {{ . }}
+
+{{ end }}Notifications about newly disclosed issues related to these dependencies will be emailed to you.
+{{ end -}}
