@@ -18,6 +18,8 @@ import (
 const (
 	monitorSeparator     = "\n-------------------------------------------------------\n"
 	monitorNotifications = "Notifications about newly disclosed issues related to these dependencies will be emailed to you.\n"
+	// TODO(OSF-513): use the snapshot ID once the test API returns it.
+	placeholderSnapshotID = "00000000-0000-0000-0000-000000000000"
 )
 
 type monitoredProject struct {
@@ -134,7 +136,7 @@ func formatMonitorOutput(projects []monitoredProject, appURL, orgSlugOrID string
 		var block strings.Builder
 		block.WriteString("\nMonitoring " + humanReadableName + "...\n\n")
 		if project.projectID != nil {
-			block.WriteString("Explore this snapshot at " + appURL + "/org/" + orgSlugOrID + "/project/" + project.projectID.String() + "\n\n")
+			block.WriteString("Explore this snapshot at " + appURL + "/org/" + orgSlugOrID + "/project/" + project.projectID.String() + "/history/" + placeholderSnapshotID + "\n\n")
 		}
 		block.WriteString(monitorNotifications)
 		blocks = append(blocks, block.String())

@@ -158,11 +158,13 @@ func Test_RunDflyMonitorFlow_PrintsLegacyMonitorOutputPerProject(t *testing.T) {
 	assert.Equal(t, "text/plain", wfData[0].GetContentType())
 	assert.Equal(t,
 		"\nMonitoring "+inputDir+" (frontend)...\n\n"+
-			"Explore this snapshot at https://app.snyk.io/org/some-org/project/"+frontendID.String()+"\n\n"+
+			"Explore this snapshot at https://app.snyk.io/org/some-org/project/"+frontendID.String()+
+			"/history/00000000-0000-0000-0000-000000000000\n\n"+
 			"Notifications about newly disclosed issues related to these dependencies will be emailed to you.\n"+
 			"\n\n-------------------------------------------------------\n"+
 			"\nMonitoring "+inputDir+" (backend)...\n\n"+
-			"Explore this snapshot at https://app.snyk.io/org/some-org/project/"+backendID.String()+"\n\n"+
+			"Explore this snapshot at https://app.snyk.io/org/some-org/project/"+backendID.String()+
+			"/history/00000000-0000-0000-0000-000000000000\n\n"+
 			"Notifications about newly disclosed issues related to these dependencies will be emailed to you.\n",
 		string(wfData[0].GetPayload().([]byte)),
 	)
