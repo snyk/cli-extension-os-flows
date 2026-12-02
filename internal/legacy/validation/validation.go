@@ -153,7 +153,7 @@ func validateJSONFileOutput(cfg configuration.Configuration) error {
 		return nil
 	}
 	if isEmptyFlagValue(cfg.GetString(outputworkflow.OutputConfigKeyJSONFile)) {
-		return snyk_cli_errors.NewEmptyFlagOptionError("Empty --json-file-output argument. Did you mean --file=path/to/output-file.json ?")
+		return snyk_cli_errors.NewEmptyFlagOptionError("Empty --json-file-output argument. Did you mean --json-file-output=path/to/output-file.json ?")
 	}
 	return nil
 }
@@ -163,7 +163,7 @@ func validateSarifFileOutput(cfg configuration.Configuration) error {
 		return nil
 	}
 	if isEmptyFlagValue(cfg.GetString(outputworkflow.OutputConfigKeySarifFileOutput)) {
-		return snyk_cli_errors.NewEmptyFlagOptionError("Empty --sarif-file-output argument. Did you mean --file=path/to/output-file.json ?")
+		return snyk_cli_errors.NewEmptyFlagOptionError("Empty --sarif-file-output argument. Did you mean --sarif-file-output=path/to/output-file.sarif ?")
 	}
 	return nil
 }
