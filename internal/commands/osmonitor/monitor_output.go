@@ -37,11 +37,11 @@ type recordingDepgraphResolver struct {
 func (r *recordingDepgraphResolver) GetDepGraphsWithIdentity(
 	ictx workflow.InvocationContext,
 	inputDir string,
-) ([]common.DepgraphWithIdentity, error) {
-	depGraphs, err := r.DepgraphResolver.GetDepGraphsWithIdentity(ictx, inputDir)
+) ([]common.DepgraphWithIdentity, []common.FailedProjectError, error) {
+	depGraphs, failed, err := r.DepgraphResolver.GetDepGraphsWithIdentity(ictx, inputDir)
 	r.depGraphs = depGraphs
 	//nolint:wrapcheck // The recorder is transparent; the flow wraps the resolver's error.
-	return depGraphs, err
+	return depGraphs, failed, err
 }
 
 func monitoredProjects(inputDir string, depGraphs []common.DepgraphWithIdentity, wfData []workflow.Data) []monitoredProject {

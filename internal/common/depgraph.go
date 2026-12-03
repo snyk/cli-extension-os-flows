@@ -270,6 +270,8 @@ func (f FailedProjectError) Error() string {
 	return fmt.Sprintf("%s:\n  %s", f.TargetFile, detail)
 }
 
+func (f FailedProjectError) Unwrap() error { return f.Err }
+
 func newFailedProjectError(inputDir string, result *ecosystems.SCAResult) FailedProjectError {
 	targetFile := ""
 	if result.ResolverMetadata != nil && result.ResolverMetadata.NormalisedTargetFile != "" {

@@ -69,7 +69,7 @@ func RunDflyDepgraphFlow(
 
 	progressBar.SetTitle("Listing dependencies...")
 
-	depGraphs, err := dgResolver.GetDepGraphsWithIdentity(ictx, inputDir)
+	depGraphs, _, err := dgResolver.GetDepGraphsWithIdentity(ictx, inputDir)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to extract dependency graphs: %w", err)
 	}
