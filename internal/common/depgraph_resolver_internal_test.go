@@ -1,21 +1,20 @@
 package common
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"path/filepath"
 	"testing"
 
-	"github.com/golang/mock/gomock"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/identity"
 	"github.com/snyk/dep-graph/go/pkg/depgraph"
 	snyk_cli_errors "github.com/snyk/error-catalog-golang-public/cli"
 	"github.com/snyk/error-catalog-golang-public/snyk_errors"
 	"github.com/snyk/go-application-framework/pkg/configuration"
-	gafmocks "github.com/snyk/go-application-framework/pkg/mocks"
-	"github.com/snyk/go-application-framework/pkg/ui"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -31,7 +30,7 @@ func TestCollectDepgraphs_AllProjects_ReturnsResolvedGraphsAlongsideFailedManife
 		resolvedResult(),
 	)
 
-	dgs, failed, err := collectDepgraphs(allProjectsConfig(), permissiveUI(t), results, collectInputDir)
+	dgs, failed, err := collectDepgraphs(allProjectsConfig(), io.Discard, results, collectInputDir)
 
 	require.NoError(t, err)
 	require.Len(t, dgs, 1)
@@ -47,7 +46,7 @@ func TestCollectDepgraphs_WithoutAllProjects_ReturnsTheFirstErrorAfterReadingEve
 		resolvedResult(),
 	)
 
-	_, _, err := collectDepgraphs(configuration.New(), permissiveUI(t), results, collectInputDir)
+	_, _, err := collectDepgraphs(configuration.New(), io.Discard, results, collectInputDir)
 
 	assert.Equal(t, resolveErr, err)
 	assertDrained(t, results)
@@ -59,7 +58,7 @@ func TestCollectDepgraphs_AllProjects_WhenEveryManifestFails_ReturnsAnErrorListi
 		failedResult("pom.xml", errors.New("mvn: missing dependency")),
 	)
 
-	_, _, err := collectDepgraphs(allProjectsConfig(), permissiveUI(t), results, collectInputDir)
+	_, _, err := collectDepgraphs(allProjectsConfig(), io.Discard, results, collectInputDir)
 
 	require.ErrorContains(t, err, "failed to get dependencies for all 2 potential projects")
 	assert.ErrorContains(t, err, filepath.Join(collectInputDir, "go.mod"))
@@ -74,7 +73,7 @@ func TestCollectDepgraphs_AllProjects_WhenTheOnlyResultFails_ReturnsItsErrorUnch
 	legacyErr := snyk_cli_errors.NewGeneralSCAFailureError("Failed to get dependencies for all 2 potential projects.")
 	results := resultsChannel(failedResult("", legacyErr))
 
-	_, _, err := collectDepgraphs(allProjectsConfig(), permissiveUI(t), results, collectInputDir)
+	_, _, err := collectDepgraphs(allProjectsConfig(), io.Discard, results, collectInputDir)
 
 	assert.Equal(t, legacyErr, err)
 }
@@ -86,7 +85,7 @@ func TestCollectDepgraphs_AllProjects_KeepsTheCatalogErrorOfAFailedManifest(t *t
 		resolvedResult(),
 	)
 
-	_, failed, err := collectDepgraphs(allProjectsConfig(), permissiveUI(t), results, collectInputDir)
+	_, failed, err := collectDepgraphs(allProjectsConfig(), io.Discard, results, collectInputDir)
 
 	require.NoError(t, err)
 	require.Len(t, failed, 1)
@@ -105,7 +104,7 @@ func TestCollectDepgraphs_WhenResolutionTimesOut_ReturnsACommandTimeoutError(t *
 				failedResult("go.mod", context.DeadlineExceeded),
 			)
 
-			_, _, err := collectDepgraphs(cfg, permissiveUI(t), results, collectInputDir)
+			_, _, err := collectDepgraphs(cfg, io.Discard, results, collectInputDir)
 
 			assert.ErrorIs(t, err, context.DeadlineExceeded)
 			var catalogErr snyk_errors.Error
@@ -115,26 +114,22 @@ func TestCollectDepgraphs_WhenResolutionTimesOut_ReturnsACommandTimeoutError(t *
 	}
 }
 
-func TestCollectDepgraphs_AllProjects_WhenSomeManifestsFail_WarnsOnceListingThem(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	defer ctrl.Finish()
-	var warnings []string
-	mockUI := gafmocks.NewMockUserInterface(ctrl)
-	mockUI.EXPECT().OutputError(gomock.Any()).DoAndReturn(func(err error, _ ...ui.Opts) error {
-		warnings = append(warnings, err.Error())
-		return nil
-	}).AnyTimes()
+func TestCollectDepgraphs_AllProjects_WhenSomeManifestsFail_WritesTheLegacyWarning(t *testing.T) {
 	results := resultsChannel(
 		failedResult("go.mod", errors.New("go: inconsistent vendoring")),
 		resolvedResult(),
+		failedResult("pom.xml", errors.New("mvn: missing dependency")),
 	)
+	var warnings bytes.Buffer
 
-	_, _, err := collectDepgraphs(allProjectsConfig(), mockUI, results, collectInputDir)
+	_, _, err := collectDepgraphs(allProjectsConfig(), &warnings, results, collectInputDir)
 
 	require.NoError(t, err)
-	require.Len(t, warnings, 1)
-	assert.Contains(t, warnings[0], filepath.Join(collectInputDir, "go.mod")+":\n  go: inconsistent vendoring")
-	assert.Contains(t, warnings[0], "✗ 1/2 potential projects failed to get dependencies")
+	assert.Equal(t,
+		filepath.Join(collectInputDir, "go.mod")+":\n  go: inconsistent vendoring\n"+
+			filepath.Join(collectInputDir, "pom.xml")+":\n  mvn: missing dependency\n"+
+			"✗ 2/3 potential projects failed to get dependencies.\n",
+		warnings.String())
 }
 
 func resultsChannel(results ...ecosystems.SCAResult) chan ecosystems.SCAResult {
@@ -173,11 +168,4 @@ func allProjectsConfig() configuration.Configuration {
 	cfg := configuration.New()
 	cfg.Set(flags.FlagAllProjects, true)
 	return cfg
-}
-
-func permissiveUI(t *testing.T) *gafmocks.MockUserInterface {
-	t.Helper()
-	mockUI := gafmocks.NewMockUserInterface(gomock.NewController(t))
-	mockUI.EXPECT().OutputError(gomock.Any()).Return(nil).AnyTimes()
-	return mockUI
 }

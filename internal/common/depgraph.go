@@ -5,18 +5,20 @@ import (
 	"encoding/json"
 	stderrors "errors"
 	"fmt"
+	"io"
+	"os"
 	"path/filepath"
 	"strings"
 
 	snyk_cli_errors "github.com/snyk/error-catalog-golang-public/cli"
 	"github.com/snyk/error-catalog-golang-public/snyk_errors"
 
+	"github.com/mattn/go-isatty"
 	"github.com/rs/zerolog"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/orchestrator"
 	uvutils "github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/python/uv"
 	"github.com/snyk/go-application-framework/pkg/configuration"
-	"github.com/snyk/go-application-framework/pkg/ui"
 	"github.com/snyk/go-application-framework/pkg/workflow"
 
 	"github.com/snyk/cli-extension-os-flows/internal/constants"
@@ -192,11 +194,11 @@ func getDepgraphsFromOrchestrator(ictx workflow.InvocationContext, inputDir stri
 
 	allProjects := config.GetBool(flags.FlagAllProjects)
 
-	return aggregateResults(ictx, results, inputDir, target, allProjects)
+	return aggregateResults(os.Stderr, results, inputDir, target, allProjects)
 }
 
 func aggregateResults(
-	ictx workflow.InvocationContext,
+	warnings io.Writer,
 	results <-chan ecosystems.SCAResult,
 	inputDir string,
 	target []byte,
@@ -234,7 +236,7 @@ func aggregateResults(
 		if len(rawDepGraphs) == 0 {
 			return nil, newAllProjectsFailedError(failed)
 		}
-		warnPartialFailure(ictx.GetUserInterface(), failed, len(rawDepGraphs)+len(failed))
+		warnPartialFailure(warnings, failed, len(rawDepGraphs)+len(failed))
 	}
 
 	if len(rawDepGraphs) == 0 {
@@ -285,13 +287,24 @@ func newAllProjectsFailedError(failed []FailedProjectError) error {
 		len(failed), failureSummary(failed))
 }
 
-func warnPartialFailure(userInterface ui.UserInterface, failed []FailedProjectError, total int) {
-	// Use the UI layer so the message is always visible, matching the
-	// legacy TS CLI which prints these warnings unconditionally.
+const eraseSpinnerLine = "\r\033[K"
+
+func warnPartialFailure(w io.Writer, failed []FailedProjectError, total int) {
+	var warning strings.Builder
+	if isTerminal(w) {
+		warning.WriteString(eraseSpinnerLine)
+	}
+	for _, f := range failed {
+		warning.WriteString(f.Error() + "\n")
+	}
+	fmt.Fprintf(&warning, "✗ %d/%d potential projects failed to get dependencies.\n", len(failed), total)
 	//nolint:errcheck // Best-effort warning output.
-	userInterface.OutputError(
-		fmt.Errorf("\n%s\n✗ %d/%d potential projects failed to get dependencies",
-			failureSummary(failed), len(failed), total))
+	io.WriteString(w, warning.String())
+}
+
+func isTerminal(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	return ok && (isatty.IsTerminal(f.Fd()) || isatty.IsCygwinTerminal(f.Fd()))
 }
 
 func failureSummary(failed []FailedProjectError) string {

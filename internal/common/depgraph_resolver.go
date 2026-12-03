@@ -2,6 +2,8 @@ package common
 
 import (
 	"fmt"
+	"io"
+	"os"
 	"strings"
 
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems"
@@ -11,7 +13,6 @@ import (
 	snyk_cli_errors "github.com/snyk/error-catalog-golang-public/cli"
 	"github.com/snyk/error-catalog-golang-public/snyk_errors"
 	"github.com/snyk/go-application-framework/pkg/configuration"
-	"github.com/snyk/go-application-framework/pkg/ui"
 	"github.com/snyk/go-application-framework/pkg/workflow"
 
 	"github.com/snyk/cli-extension-os-flows/internal/util"
@@ -85,7 +86,7 @@ func (dr *depgraphResolver) GetDepGraphsWithIdentity(
 
 	results := registry.ResolveDepgraphs(inputDir, opts)
 
-	dgs, failed, err := collectDepgraphs(config, ictx.GetUserInterface(), results, inputDir)
+	dgs, failed, err := collectDepgraphs(config, os.Stderr, results, inputDir)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -96,7 +97,7 @@ func (dr *depgraphResolver) GetDepGraphsWithIdentity(
 
 func collectDepgraphs(
 	cfg configuration.Configuration,
-	userInterface ui.UserInterface,
+	warnings io.Writer,
 	results <-chan ecosystems.SCAResult,
 	inputDir string,
 ) ([]DepgraphWithIdentity, []FailedProjectError, error) {
@@ -132,7 +133,7 @@ func collectDepgraphs(
 	case len(failed) > 0 && len(dgs) == 0:
 		return nil, nil, newAllProjectsFailedError(failed)
 	case len(failed) > 0:
-		warnPartialFailure(userInterface, failed, len(dgs)+len(failed))
+		warnPartialFailure(warnings, failed, len(dgs)+len(failed))
 	}
 	return dgs, failed, nil
 }
