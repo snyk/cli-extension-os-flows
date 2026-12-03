@@ -2,12 +2,15 @@ package common
 
 import (
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/orchestrator"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/identity"
 	"github.com/snyk/dep-graph/go/pkg/depgraph"
+	snyk_cli_errors "github.com/snyk/error-catalog-golang-public/cli"
+	"github.com/snyk/error-catalog-golang-public/snyk_errors"
 	"github.com/snyk/go-application-framework/pkg/configuration"
 	"github.com/snyk/go-application-framework/pkg/workflow"
 
@@ -48,7 +51,7 @@ type depgraphResolver struct{}
 
 // DepgraphResolver is the interface for resolving dependency graphs with their associated identities.
 type DepgraphResolver interface {
-	GetDepGraphsWithIdentity(ictx workflow.InvocationContext, inputDir string) ([]DepgraphWithIdentity, error)
+	GetDepGraphsWithIdentity(ictx workflow.InvocationContext, inputDir string) ([]DepgraphWithIdentity, []FailedProjectError, error)
 }
 
 // NewDepgraphResolver creates a new DepgraphResolver.
@@ -58,7 +61,10 @@ func NewDepgraphResolver() DepgraphResolver {
 
 // GetDepGraphsWithIdentity retrieves the dependency graphs for the given invocation context and input directory
 // using the ecosystems orchestrator.
-func (dr *depgraphResolver) GetDepGraphsWithIdentity(ictx workflow.InvocationContext, inputDir string) ([]DepgraphWithIdentity, error) {
+func (dr *depgraphResolver) GetDepGraphsWithIdentity(
+	ictx workflow.InvocationContext,
+	inputDir string,
+) ([]DepgraphWithIdentity, []FailedProjectError, error) {
 	config := ictx.GetConfiguration()
 	logger := ictx.GetEnhancedLogger()
 
@@ -68,28 +74,65 @@ func (dr *depgraphResolver) GetDepGraphsWithIdentity(ictx workflow.InvocationCon
 	rawFlags[0] = strings.Replace(rawFlags[0], "monitor", "test", 1)
 	opts, err := ecosystems.NewPluginOptionsFromRawFlags(rawFlags)
 	if err != nil {
-		return nil, fmt.Errorf("failed to convert raw flags to options: %w", err)
+		return nil, nil, fmt.Errorf("failed to convert raw flags to options: %w", err)
 	}
 
 	logger.Info().Msgf("invoking ecosystems orchestrator with raw flags: %s", rawFlags)
 	registry, err := orchestrator.NewDefaultPluginRegistry(ictx)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create plugin registry: %w", err)
+		return nil, nil, fmt.Errorf("failed to create plugin registry: %w", err)
 	}
 
 	results := registry.ResolveDepgraphs(inputDir, opts)
 
-	dgs := make([]DepgraphWithIdentity, 0)
-	for res := range results {
-		if res.Error != nil {
-			return nil, res.Error
-		}
-		dgs = append(dgs, DepgraphWithIdentity{
-			DepGraph: res.DepGraph,
-			Identity: BuildIdentity(config, &res.ProjectDescriptor),
-		})
+	dgs, failed, err := collectDepgraphs(config, partialFailureWarnings(config), results, inputDir)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	logger.Info().Msgf("generated %d dependency graph(s)", len(dgs))
-	return dgs, nil
+	return dgs, failed, nil
+}
+
+func collectDepgraphs(
+	cfg configuration.Configuration,
+	warnings io.Writer,
+	results <-chan ecosystems.SCAResult,
+	inputDir string,
+) ([]DepgraphWithIdentity, []FailedProjectError, error) {
+	allProjects := cfg.GetBool(flags.FlagAllProjects)
+	dgs := make([]DepgraphWithIdentity, 0)
+	var failed []FailedProjectError
+	var firstErr, deadlineErr error
+	for res := range results {
+		switch {
+		case res.Error == nil:
+			dgs = append(dgs, DepgraphWithIdentity{
+				DepGraph: res.DepGraph,
+				Identity: BuildIdentity(cfg, &res.ProjectDescriptor),
+			})
+		case isTimeoutError(res.Error):
+			if deadlineErr == nil {
+				deadlineErr = res.Error
+			}
+		case allProjects:
+			failed = append(failed, newFailedProjectError(inputDir, &res))
+		case firstErr == nil:
+			firstErr = res.Error
+		}
+	}
+
+	switch {
+	case deadlineErr != nil:
+		return nil, nil, snyk_cli_errors.NewCommandTimeoutError("", snyk_errors.WithCause(deadlineErr))
+	case firstErr != nil:
+		return nil, nil, firstErr
+	case len(failed) == 1 && len(dgs) == 0:
+		return nil, nil, failed[0].Err
+	case len(failed) > 0 && len(dgs) == 0:
+		return nil, nil, newAllProjectsFailedError(failed)
+	case len(failed) > 0:
+		warnPartialFailure(warnings, failed, len(dgs)+len(failed))
+	}
+	return dgs, failed, nil
 }

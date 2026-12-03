@@ -27,21 +27,23 @@ type monitoredProject struct {
 	projectID *uuid.UUID
 }
 
-// recordingDepgraphResolver keeps the dep graphs it resolves, so each monitored project can be
-// printed after the test has run.
+// recordingDepgraphResolver keeps the dep graphs it resolves and the manifests it could not, so each
+// monitored project and each failed manifest can be reported after the test has run.
 type recordingDepgraphResolver struct {
 	common.DepgraphResolver
 	depGraphs []common.DepgraphWithIdentity
+	failed    []common.FailedProjectError
 }
 
 func (r *recordingDepgraphResolver) GetDepGraphsWithIdentity(
 	ictx workflow.InvocationContext,
 	inputDir string,
-) ([]common.DepgraphWithIdentity, error) {
-	depGraphs, err := r.DepgraphResolver.GetDepGraphsWithIdentity(ictx, inputDir)
+) ([]common.DepgraphWithIdentity, []common.FailedProjectError, error) {
+	depGraphs, failed, err := r.DepgraphResolver.GetDepGraphsWithIdentity(ictx, inputDir)
 	r.depGraphs = depGraphs
+	r.failed = failed
 	//nolint:wrapcheck // The recorder is transparent; the flow wraps the resolver's error.
-	return depGraphs, err
+	return depGraphs, failed, err
 }
 
 func monitoredProjects(inputDir string, depGraphs []common.DepgraphWithIdentity, wfData []workflow.Data) []monitoredProject {

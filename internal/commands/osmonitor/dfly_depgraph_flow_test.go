@@ -1,6 +1,7 @@
 package osmonitor_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/golang/mock/gomock"
@@ -194,6 +195,30 @@ func Test_RunDflyMonitorFlow_WhenProjectHasNoProjectID_ThenOmitsTheSnapshotLink(
 			"Notifications about newly disclosed issues related to these dependencies will be emailed to you.\n",
 		string(wfData[0].GetPayload().([]byte)),
 	)
+}
+
+func Test_RunDflyMonitorFlow_WhenAManifestFailsToResolve_ThenFailsNamingItAfterMonitoringTheRest(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	ctx, orgID, _ := setupDflyTestFixture(t, ctrl)
+	mockTestClient, getCapturedConfig := setupCapturingTestClient(ctrl)
+	fdr := common.NewFakeDepgraphResolverWithFailures(
+		[]common.DepgraphWithIdentity{newDepgraphWithIdentity(common.Identity{Type: "npm", Name: "frontend"})},
+		[]common.FailedProjectError{{TargetFile: "/repo/go.mod", Err: errors.New("go: inconsistent vendoring")}},
+	)
+
+	_, err := osmonitor.RunDflyMonitorFlow(
+		ctx, []string{t.TempDir()}, orgID,
+		common.FlowClients{FileUploadClient: fileupload.NewFakeClient(), TestClient: mockTestClient},
+		fdr,
+	)
+
+	require.ErrorContains(t, err, "/repo/go.mod:\n  go: inconsistent vendoring")
+	capturedConfig := getCapturedConfig()
+	require.NotNil(t, capturedConfig, "the resolved manifest is still monitored")
+	require.NotNil(t, capturedConfig.Monitor)
+	assert.True(t, *capturedConfig.Monitor)
 }
 
 func Test_RunDflyMonitorFlow_WhenTestFails_ThenReturnsNoDataThatSetsAFailingExitCode(t *testing.T) {

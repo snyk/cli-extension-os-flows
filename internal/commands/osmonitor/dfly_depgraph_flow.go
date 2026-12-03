@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/snyk/error-catalog-golang-public/snyk_errors"
@@ -31,6 +32,7 @@ func RunDflyMonitorFlow(
 	cfg.Set(flags.FlagMonitor, true)
 	var allWfData []workflow.Data
 	var projects []monitoredProject
+	var failed []common.FailedProjectError
 
 	for _, inputDir := range inputDirs {
 		localPolicy, err := common.CreateLocalPolicy(ctx, inputDir)
@@ -58,6 +60,11 @@ func RunDflyMonitorFlow(
 
 		allWfData = append(allWfData, wfData...)
 		projects = append(projects, monitoredProjects(inputDir, recorder.depGraphs, wfData)...)
+		failed = append(failed, recorder.failed...)
+	}
+
+	if len(failed) > 0 {
+		return nil, newUnmonitoredProjectsError(len(projects), failed)
 	}
 
 	if cfg.GetBool(outputworkflow.OutputConfigKeyJSON) || cfg.GetString(outputworkflow.OutputConfigKeyJSONFile) != "" {
@@ -69,6 +76,15 @@ func RunDflyMonitorFlow(
 		return nil, err
 	}
 	return []workflow.Data{outputData}, nil
+}
+
+func newUnmonitoredProjectsError(monitored int, failed []common.FailedProjectError) error {
+	details := make([]string, 0, len(failed))
+	for _, f := range failed {
+		details = append(details, f.Error())
+	}
+	return fmt.Errorf("monitored %d project(s), but %d potential project(s) failed to get dependencies:\n\n%s",
+		monitored, len(failed), strings.Join(details, "\n\n"))
 }
 
 func handleDflyOutput(ctx context.Context, outputData []workflow.Data) ([]workflow.Data, error) {
