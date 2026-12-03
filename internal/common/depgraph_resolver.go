@@ -127,6 +127,8 @@ func collectDepgraphs(
 		return nil, nil, snyk_cli_errors.NewCommandTimeoutError("", snyk_errors.WithCause(deadlineErr))
 	case firstErr != nil:
 		return nil, nil, firstErr
+	case len(failed) == 1 && len(dgs) == 0:
+		return nil, nil, failed[0].Err
 	case len(failed) > 0 && len(dgs) == 0:
 		return nil, nil, newAllProjectsFailedError(failed)
 	case len(failed) > 0:

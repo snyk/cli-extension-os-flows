@@ -70,6 +70,15 @@ func TestCollectDepgraphs_AllProjects_WhenEveryManifestFails_ReturnsAnErrorListi
 		"manifests that all fail to resolve are not a missing manifest")
 }
 
+func TestCollectDepgraphs_AllProjects_WhenTheOnlyResultFails_ReturnsItsErrorUnchanged(t *testing.T) {
+	legacyErr := snyk_cli_errors.NewGeneralSCAFailureError("Failed to get dependencies for all 2 potential projects.")
+	results := resultsChannel(failedResult("", legacyErr))
+
+	_, _, err := collectDepgraphs(allProjectsConfig(), permissiveUI(t), results, collectInputDir)
+
+	assert.Equal(t, legacyErr, err)
+}
+
 func TestCollectDepgraphs_AllProjects_KeepsTheCatalogErrorOfAFailedManifest(t *testing.T) {
 	vendoringErr := snyk_cli_errors.NewGeneralSCAFailureError("go: inconsistent vendoring")
 	results := resultsChannel(
