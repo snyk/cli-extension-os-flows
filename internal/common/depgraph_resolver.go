@@ -3,7 +3,6 @@ package common
 import (
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems"
@@ -86,7 +85,7 @@ func (dr *depgraphResolver) GetDepGraphsWithIdentity(
 
 	results := registry.ResolveDepgraphs(inputDir, opts)
 
-	dgs, failed, err := collectDepgraphs(config, os.Stderr, results, inputDir)
+	dgs, failed, err := collectDepgraphs(config, partialFailureWarnings(config), results, inputDir)
 	if err != nil {
 		return nil, nil, err
 	}

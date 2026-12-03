@@ -23,6 +23,7 @@ import (
 
 	"github.com/snyk/cli-extension-os-flows/internal/constants"
 	"github.com/snyk/cli-extension-os-flows/internal/errors"
+	"github.com/snyk/cli-extension-os-flows/internal/outputworkflow"
 	"github.com/snyk/cli-extension-os-flows/internal/util"
 	"github.com/snyk/cli-extension-os-flows/pkg/flags"
 )
@@ -194,7 +195,7 @@ func getDepgraphsFromOrchestrator(ictx workflow.InvocationContext, inputDir stri
 
 	allProjects := config.GetBool(flags.FlagAllProjects)
 
-	return aggregateResults(os.Stderr, results, inputDir, target, allProjects)
+	return aggregateResults(partialFailureWarnings(config), results, inputDir, target, allProjects)
 }
 
 func aggregateResults(
@@ -288,6 +289,13 @@ func newAllProjectsFailedError(failed []FailedProjectError) error {
 }
 
 const eraseSpinnerLine = "\r\033[K"
+
+func partialFailureWarnings(cfg configuration.Configuration) io.Writer {
+	if cfg.GetBool(outputworkflow.OutputConfigKeyJSON) {
+		return io.Discard
+	}
+	return os.Stderr
+}
 
 func warnPartialFailure(w io.Writer, failed []FailedProjectError, total int) {
 	var warning strings.Builder

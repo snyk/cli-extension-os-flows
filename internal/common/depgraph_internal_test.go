@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"testing"
 
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems"
@@ -12,9 +13,11 @@ import (
 	"github.com/snyk/dep-graph/go/pkg/depgraph"
 	snyk_cli_errors "github.com/snyk/error-catalog-golang-public/cli"
 	"github.com/snyk/error-catalog-golang-public/snyk_errors"
+	"github.com/snyk/go-application-framework/pkg/configuration"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/snyk/cli-extension-os-flows/internal/outputworkflow"
 	"github.com/snyk/cli-extension-os-flows/internal/util"
 )
 
@@ -153,4 +156,22 @@ func TestAggregateResults_NoProjectsDetectedReturnsNoSupportedFilesFound(t *test
 	require.ErrorAs(t, err, &snykErr)
 	assert.Equal(t, snyk_cli_errors.NewNoSupportedFilesFoundError("").ErrorCode, snykErr.ErrorCode)
 	assert.Contains(t, snykErr.Detail, "/test/dir")
+}
+
+func TestPartialFailureWarnings_GoToStderrUnlessTheOutputIsJSON(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		jsonOutput bool
+		want       io.Writer
+	}{
+		{name: "human output", jsonOutput: false, want: os.Stderr},
+		{name: "json output", jsonOutput: true, want: io.Discard},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := configuration.New()
+			cfg.Set(outputworkflow.OutputConfigKeyJSON, tc.jsonOutput)
+
+			assert.Equal(t, tc.want, partialFailureWarnings(cfg))
+		})
+	}
 }
