@@ -16,6 +16,7 @@ import (
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/orchestrator"
 	uvutils "github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/python/uv"
 	"github.com/snyk/go-application-framework/pkg/configuration"
+	"github.com/snyk/go-application-framework/pkg/ui"
 	"github.com/snyk/go-application-framework/pkg/workflow"
 
 	"github.com/snyk/cli-extension-os-flows/internal/constants"
@@ -202,7 +203,7 @@ func aggregateResults(
 	allProjects bool,
 ) ([]RawDepGraphWithMeta, error) {
 	rawDepGraphs := make([]RawDepGraphWithMeta, 0)
-	var failedErrors []error
+	var failed []FailedProjectError
 	var deadlineErr error
 	for result := range results {
 		if deadlineErr == nil && isTimeoutError(result.Error) {
@@ -214,7 +215,7 @@ func aggregateResults(
 			// (e.g. missing tooling for Python) should not abort the entire
 			// scan. Accumulate failures and only error if all projects fail,
 			// matching the legacy TS CLI behavior.
-			failedErrors = append(failedErrors, formatFailedProjectError(inputDir, &result))
+			failed = append(failed, newFailedProjectError(inputDir, &result))
 			continue
 		}
 
@@ -229,28 +230,11 @@ func aggregateResults(
 		return nil, snyk_cli_errors.NewCommandTimeoutError("", snyk_errors.WithCause(deadlineErr))
 	}
 
-	total := len(rawDepGraphs) + len(failedErrors)
-
-	if len(failedErrors) > 0 {
-		msgs := make([]string, 0, len(failedErrors))
-		for _, e := range failedErrors {
-			msgs = append(msgs, e.Error())
-		}
-		failureSummary := strings.Join(msgs, "\n\n")
-
+	if len(failed) > 0 {
 		if len(rawDepGraphs) == 0 {
-			// All projects failed.
-			return nil, fmt.Errorf("failed to get dependencies for all %d potential projects.\n\n%s",
-				total, failureSummary)
+			return nil, newAllProjectsFailedError(failed)
 		}
-
-		// Partial failure: some projects resolved, some did not.
-		// Use the UI layer so the message is always visible, matching the
-		// legacy TS CLI which prints these warnings unconditionally.
-		//nolint:errcheck // Best-effort warning output.
-		ictx.GetUserInterface().OutputError(
-			fmt.Errorf("\n%s\n✗ %d/%d potential projects failed to get dependencies",
-				failureSummary, len(failedErrors), total))
+		warnPartialFailure(ictx.GetUserInterface(), failed, len(rawDepGraphs)+len(failed))
 	}
 
 	if len(rawDepGraphs) == 0 {
@@ -272,16 +256,48 @@ func isTimeoutError(err error) bool {
 	return stderrors.Is(err, context.DeadlineExceeded)
 }
 
-func formatFailedProjectError(inputDir string, result *ecosystems.SCAResult) error {
+// FailedProjectError is a manifest the orchestrator found but could not resolve.
+type FailedProjectError struct {
+	TargetFile string
+	Err        error
+}
+
+func (f FailedProjectError) Error() string {
+	detail := extractErrorDetail(f.Err)
+	if f.TargetFile == "" {
+		return detail
+	}
+	return fmt.Sprintf("%s:\n  %s", f.TargetFile, detail)
+}
+
+func newFailedProjectError(inputDir string, result *ecosystems.SCAResult) FailedProjectError {
 	targetFile := ""
 	if result.ResolverMetadata != nil && result.ResolverMetadata.NormalisedTargetFile != "" {
 		targetFile = filepath.Join(inputDir, result.ResolverMetadata.NormalisedTargetFile)
 	}
-	errMsg := extractErrorDetail(result.Error)
-	if targetFile == "" {
-		return fmt.Errorf("%s", errMsg)
+	return FailedProjectError{TargetFile: targetFile, Err: result.Error}
+}
+
+func newAllProjectsFailedError(failed []FailedProjectError) error {
+	return fmt.Errorf("failed to get dependencies for all %d potential projects.\n\n%s",
+		len(failed), failureSummary(failed))
+}
+
+func warnPartialFailure(userInterface ui.UserInterface, failed []FailedProjectError, total int) {
+	// Use the UI layer so the message is always visible, matching the
+	// legacy TS CLI which prints these warnings unconditionally.
+	//nolint:errcheck // Best-effort warning output.
+	userInterface.OutputError(
+		fmt.Errorf("\n%s\n✗ %d/%d potential projects failed to get dependencies",
+			failureSummary(failed), len(failed), total))
+}
+
+func failureSummary(failed []FailedProjectError) string {
+	msgs := make([]string, 0, len(failed))
+	for _, f := range failed {
+		msgs = append(msgs, f.Error())
 	}
-	return fmt.Errorf("%s:\n  %s", targetFile, errMsg)
+	return strings.Join(msgs, "\n\n")
 }
 
 func resolveTarget(inputDir, remoteRepoURL string, logger *zerolog.Logger) []byte {
