@@ -1,8 +1,11 @@
 package common_test
 
 import (
+	"encoding/json"
+	"path/filepath"
 	"testing"
 
+	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/identity"
 	"github.com/snyk/go-application-framework/pkg/configuration"
 	"github.com/stretchr/testify/assert"
@@ -100,5 +103,79 @@ func TestBuildIdentity(t *testing.T) {
 		})
 
 		assert.Equal(t, "my-project", id.Name)
+	})
+}
+
+func TestBuildDepgraphWithIdentity(t *testing.T) {
+	t.Run("takes the manifest path from the resolver's normalised target file", func(t *testing.T) {
+		dg := common.BuildDepgraphWithIdentity(configuration.New(), ".", &ecosystems.SCAResult{
+			ProjectDescriptor: identity.ProjectDescriptor{Identity: identity.ProjectIdentity{ProjectType: "npm"}},
+			ResolverMetadata:  &ecosystems.ResolverMetadata{NormalisedTargetFile: "npm-nested/package-lock.json"},
+		})
+
+		assert.Equal(t, "npm-nested/package-lock.json", dg.ManifestPath)
+		assert.Equal(t, "", dg.Identity.TargetFile)
+	})
+
+	t.Run("has no manifest path without resolver metadata", func(t *testing.T) {
+		dg := common.BuildDepgraphWithIdentity(configuration.New(), ".", &ecosystems.SCAResult{})
+
+		assert.Equal(t, "", dg.ManifestPath)
+	})
+
+	t.Run("has no manifest path when the normalised target file is empty", func(t *testing.T) {
+		dg := common.BuildDepgraphWithIdentity(configuration.New(), ".", &ecosystems.SCAResult{
+			ResolverMetadata: &ecosystems.ResolverMetadata{PluginName: "legacycli"},
+		})
+
+		assert.Equal(t, "", dg.ManifestPath)
+	})
+
+	t.Run("makes an absolute manifest path relative to the input directory", func(t *testing.T) {
+		inputDir := t.TempDir()
+		dg := common.BuildDepgraphWithIdentity(configuration.New(), inputDir, &ecosystems.SCAResult{
+			ResolverMetadata: &ecosystems.ResolverMetadata{NormalisedTargetFile: filepath.Join(inputDir, "maven-nested", "pom.xml")},
+		})
+
+		assert.Equal(t, "maven-nested/pom.xml", dg.ManifestPath)
+	})
+
+	t.Run("has no manifest path when the manifest is outside the input directory", func(t *testing.T) {
+		root := t.TempDir()
+		dg := common.BuildDepgraphWithIdentity(configuration.New(), filepath.Join(root, "scanned"), &ecosystems.SCAResult{
+			ResolverMetadata: &ecosystems.ResolverMetadata{NormalisedTargetFile: filepath.Join(root, "elsewhere", "go.mod")},
+		})
+
+		assert.Equal(t, "", dg.ManifestPath)
+	})
+
+	t.Run("uploads the manifest path beside the identity, which keeps the plugin's target file", func(t *testing.T) {
+		dg := common.BuildDepgraphWithIdentity(configuration.New(), ".", &ecosystems.SCAResult{
+			ProjectDescriptor: identity.ProjectDescriptor{Identity: identity.ProjectIdentity{ProjectType: "hex", TargetFile: util.Ptr("mix.exs")}},
+			ResolverMetadata:  &ecosystems.ResolverMetadata{NormalisedTargetFile: "hex-nested/mix.exs"},
+		})
+
+		uploaded := map[string]any{}
+		bts, err := json.Marshal(dg)
+		require.NoError(t, err)
+		require.NoError(t, json.Unmarshal(bts, &uploaded))
+
+		assert.Equal(t, "hex-nested/mix.exs", uploaded["manifestPath"])
+		assert.Equal(t, "mix.exs", uploaded["identity"].(map[string]any)["targetFile"])
+	})
+
+	t.Run("leaves an unknown manifest path out of the upload", func(t *testing.T) {
+		bts, err := json.Marshal(common.BuildDepgraphWithIdentity(configuration.New(), ".", &ecosystems.SCAResult{}))
+		require.NoError(t, err)
+
+		assert.NotContains(t, string(bts), "manifestPath")
+	})
+
+	t.Run("cleans a leading ./ from the manifest path", func(t *testing.T) {
+		dg := common.BuildDepgraphWithIdentity(configuration.New(), ".", &ecosystems.SCAResult{
+			ResolverMetadata: &ecosystems.ResolverMetadata{NormalisedTargetFile: "./Package.swift"},
+		})
+
+		assert.Equal(t, "Package.swift", dg.ManifestPath)
 	})
 }
