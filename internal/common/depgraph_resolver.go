@@ -2,6 +2,8 @@ package common
 
 import (
 	"fmt"
+	"path"
+	"path/filepath"
 	"strings"
 
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems"
@@ -28,6 +30,40 @@ type Identity struct {
 type DepgraphWithIdentity struct {
 	DepGraph *depgraph.DepGraph `json:"depGraph"`
 	Identity Identity           `json:"identity"`
+	// ManifestPath is the project's manifest relative to the scanned directory. It is not part of the
+	// project identity: the backend uses it to find files next to the manifest, such as .snyk.
+	ManifestPath string `json:"manifestPath,omitempty"`
+}
+
+// BuildDepgraphWithIdentity pairs a resolved dependency graph with its project identity and manifest path.
+func BuildDepgraphWithIdentity(cfg configuration.Configuration, inputDir string, res *ecosystems.SCAResult) DepgraphWithIdentity {
+	return DepgraphWithIdentity{
+		DepGraph:     res.DepGraph,
+		Identity:     BuildIdentity(cfg, &res.ProjectDescriptor),
+		ManifestPath: manifestPath(inputDir, res.ResolverMetadata),
+	}
+}
+
+func manifestPath(inputDir string, meta *ecosystems.ResolverMetadata) string {
+	if meta == nil || meta.NormalisedTargetFile == "" {
+		return ""
+	}
+	manifest := meta.NormalisedTargetFile
+	if filepath.IsAbs(manifest) {
+		absInputDir, err := filepath.Abs(inputDir)
+		if err != nil {
+			return ""
+		}
+		manifest, err = filepath.Rel(absInputDir, manifest)
+		if err != nil {
+			return ""
+		}
+	}
+	manifest = path.Clean(filepath.ToSlash(manifest))
+	if manifest == ".." || strings.HasPrefix(manifest, "../") {
+		return ""
+	}
+	return manifest
 }
 
 // BuildIdentity constructs an Identity from a project descriptor.
@@ -84,10 +120,7 @@ func (dr *depgraphResolver) GetDepGraphsWithIdentity(ictx workflow.InvocationCon
 		if res.Error != nil {
 			return nil, res.Error
 		}
-		dgs = append(dgs, DepgraphWithIdentity{
-			DepGraph: res.DepGraph,
-			Identity: BuildIdentity(config, &res.ProjectDescriptor),
-		})
+		dgs = append(dgs, BuildDepgraphWithIdentity(config, inputDir, &res))
 	}
 
 	logger.Info().Msgf("generated %d dependency graph(s)", len(dgs))
