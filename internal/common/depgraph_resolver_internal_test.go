@@ -132,6 +132,13 @@ func TestCollectDepgraphs_AllProjects_WhenSomeManifestsFail_WritesTheLegacyWarni
 		warnings.String())
 }
 
+func TestNewSilentDepgraphResolver_DoesNotWarnAboutManifestsItCouldNotResolve(t *testing.T) {
+	resolver, ok := NewSilentDepgraphResolver().(*depgraphResolver)
+	require.True(t, ok)
+
+	assert.Equal(t, io.Discard, resolver.warnings(configuration.New()))
+}
+
 func resultsChannel(results ...ecosystems.SCAResult) chan ecosystems.SCAResult {
 	ch := make(chan ecosystems.SCAResult, len(results))
 	for _, result := range results {

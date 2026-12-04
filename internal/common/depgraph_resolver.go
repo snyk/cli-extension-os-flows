@@ -47,16 +47,27 @@ func BuildIdentity(cfg configuration.Configuration, projDesc *identity.ProjectDe
 	}
 }
 
-type depgraphResolver struct{}
+type depgraphResolver struct {
+	warnings func(configuration.Configuration) io.Writer
+}
 
 // DepgraphResolver is the interface for resolving dependency graphs with their associated identities.
 type DepgraphResolver interface {
 	GetDepGraphsWithIdentity(ictx workflow.InvocationContext, inputDir string) ([]DepgraphWithIdentity, []FailedProjectError, error)
 }
 
-// NewDepgraphResolver creates a new DepgraphResolver.
+// NewDepgraphResolver creates a DepgraphResolver that warns about the manifests it could not resolve.
 func NewDepgraphResolver() DepgraphResolver {
-	return &depgraphResolver{}
+	return &depgraphResolver{warnings: partialFailureWarnings}
+}
+
+// NewSilentDepgraphResolver creates a DepgraphResolver that leaves reporting the manifests it could not resolve to its caller.
+func NewSilentDepgraphResolver() DepgraphResolver {
+	return &depgraphResolver{warnings: noWarnings}
+}
+
+func noWarnings(configuration.Configuration) io.Writer {
+	return io.Discard
 }
 
 // GetDepGraphsWithIdentity retrieves the dependency graphs for the given invocation context and input directory
@@ -85,7 +96,7 @@ func (dr *depgraphResolver) GetDepGraphsWithIdentity(
 
 	results := registry.ResolveDepgraphs(inputDir, opts)
 
-	dgs, failed, err := collectDepgraphs(config, partialFailureWarnings(config), results, inputDir)
+	dgs, failed, err := collectDepgraphs(config, dr.warnings(config), results, inputDir)
 	if err != nil {
 		return nil, nil, err
 	}

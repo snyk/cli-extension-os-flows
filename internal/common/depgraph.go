@@ -266,7 +266,7 @@ type FailedProjectError struct {
 }
 
 func (f FailedProjectError) Error() string {
-	detail := extractErrorDetail(f.Err)
+	detail := ExtractErrorDetail(f.Err)
 	if f.TargetFile == "" {
 		return detail
 	}
@@ -335,10 +335,10 @@ func resolveTarget(inputDir, remoteRepoURL string, logger *zerolog.Logger) []byt
 	return target
 }
 
-// extractErrorDetail returns the most user-readable message from an error.
+// ExtractErrorDetail returns the most user-readable message from an error.
 // For snyk_errors.Error the Detail field contains the full explanation;
 // Error() only returns the Title (e.g. "Unspecified Error").
-func extractErrorDetail(err error) string {
+func ExtractErrorDetail(err error) string {
 	var snykErr snyk_errors.Error
 	if stderrors.As(err, &snykErr) && snykErr.Detail != "" {
 		return snykErr.Detail
