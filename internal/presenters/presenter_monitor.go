@@ -11,6 +11,7 @@ type MonitoredProject struct {
 	Path        string
 	Name        string
 	SnapshotURL string
+	Failure     string
 }
 
 // RenderMonitorOutput writes legacy `snyk monitor` output: one block per project.

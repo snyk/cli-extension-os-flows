@@ -17,6 +17,7 @@ import (
 	"github.com/snyk/go-application-framework/pkg/configuration"
 	"github.com/snyk/go-application-framework/pkg/mocks"
 	"github.com/snyk/go-application-framework/pkg/utils"
+	"github.com/snyk/go-application-framework/pkg/workflow"
 	"github.com/stretchr/testify/require"
 
 	"github.com/snyk/cli-extension-os-flows/internal/commands/cmdctx"
@@ -45,6 +46,15 @@ func initGitRepo(t *testing.T, remoteURL string) string {
 	}
 
 	return dir
+}
+
+type resolverPerInputDir map[string]common.DepgraphResolver
+
+func (r resolverPerInputDir) GetDepGraphsWithIdentity(
+	ictx workflow.InvocationContext,
+	inputDir string,
+) ([]common.DepgraphWithIdentity, []common.FailedProjectError, error) {
+	return r[inputDir].GetDepGraphsWithIdentity(ictx, inputDir)
 }
 
 func createMockEngine(ctrl *gomock.Controller) *mocks.MockEngine {

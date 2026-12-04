@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
+	"slices"
 
 	"github.com/google/uuid"
 	"github.com/snyk/error-catalog-golang-public/snyk_errors"
@@ -19,7 +19,8 @@ import (
 
 // RunDflyMonitorFlow runs the dragonfly depgraph flow for `snyk monitor`.
 // It iterates over all input directories, resolves dep graphs, uploads them,
-// runs a test with monitor=true, and returns legacy monitor's per-project output.
+// runs a test with monitor=true, and returns legacy monitor's per-project output,
+// as an error when a project could not be monitored.
 // With JSON output it returns the test's workflow output instead.
 func RunDflyMonitorFlow(
 	ctx context.Context,
@@ -30,9 +31,9 @@ func RunDflyMonitorFlow(
 ) ([]workflow.Data, error) {
 	cfg := cmdctx.Config(ctx)
 	cfg.Set(flags.FlagMonitor, true)
+	jsonOutput := cfg.GetBool(outputworkflow.OutputConfigKeyJSON) || cfg.GetString(outputworkflow.OutputConfigKeyJSONFile) != ""
 	var allWfData []workflow.Data
 	var projects []monitoredProject
-	var failed []common.FailedProjectError
 
 	for _, inputDir := range inputDirs {
 		localPolicy, err := common.CreateLocalPolicy(ctx, inputDir)
@@ -54,20 +55,24 @@ func RunDflyMonitorFlow(
 		_, wfData, err := common.RunDflyDepgraphFlow(
 			ctx, inputDir, recorder, clients, orgUUID, localPolicy, reachOpts, ostest.RunTestWithResources,
 		)
+		if !jsonOutput && recorder.failedToResolve() {
+			projects = append(projects, monitoredProject{path: inputDir, err: recorder.err})
+			continue
+		}
 		if err != nil {
 			return nil, fmt.Errorf("failed to run depgraph flow: %w", err)
 		}
 
 		allWfData = append(allWfData, wfData...)
+		projects = append(projects, unmonitoredProjects(recorder.failed)...)
 		projects = append(projects, monitoredProjects(inputDir, recorder.depGraphs, wfData)...)
-		failed = append(failed, recorder.failed...)
 	}
 
-	if len(failed) > 0 {
-		return nil, newUnmonitoredProjectsError(len(projects), failed)
+	if slices.ContainsFunc(projects, monitoredProject.failed) {
+		return nil, newMonitorFailedError(ctx, projects)
 	}
 
-	if cfg.GetBool(outputworkflow.OutputConfigKeyJSON) || cfg.GetString(outputworkflow.OutputConfigKeyJSONFile) != "" {
+	if jsonOutput {
 		return handleDflyOutput(ctx, allWfData)
 	}
 
@@ -76,15 +81,6 @@ func RunDflyMonitorFlow(
 		return nil, err
 	}
 	return []workflow.Data{outputData}, nil
-}
-
-func newUnmonitoredProjectsError(monitored int, failed []common.FailedProjectError) error {
-	details := make([]string, 0, len(failed))
-	for _, f := range failed {
-		details = append(details, f.Error())
-	}
-	return fmt.Errorf("monitored %d project(s), but %d potential project(s) failed to get dependencies:\n\n%s",
-		monitored, len(failed), strings.Join(details, "\n\n"))
 }
 
 func handleDflyOutput(ctx context.Context, outputData []workflow.Data) ([]workflow.Data, error) {
