@@ -3,8 +3,10 @@ package osmonitor
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
 	snyk_cli_errors "github.com/snyk/error-catalog-golang-public/cli"
@@ -34,6 +36,15 @@ type monitoredProject struct {
 
 func (p *monitoredProject) failed() bool {
 	return p.err != nil
+}
+
+func (p *monitoredProject) foundNoSupportedFiles() bool {
+	return isNoSupportedFilesFoundError(p.err)
+}
+
+func isNoSupportedFilesFoundError(err error) bool {
+	var catalogErr snyk_errors.Error
+	return errors.As(err, &catalogErr) && catalogErr.ErrorCode == snyk_cli_errors.NewNoSupportedFilesFoundError("").ErrorCode
 }
 
 func unmonitoredProjects(failed []common.FailedProjectError) []monitoredProject {
@@ -93,6 +104,9 @@ func newMonitorFailedError(ctx context.Context, projects []monitoredProject) err
 		return err
 	}
 	failure := snyk_cli_errors.NewGeneralCLIFailureError(string(output))
+	if slices.ContainsFunc(projects, func(p monitoredProject) bool { return p.foundNoSupportedFiles() }) {
+		failure = snyk_cli_errors.NewNoSupportedFilesFoundError(string(output))
+	}
 	failure.Description = ""
 	return failure
 }

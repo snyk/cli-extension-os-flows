@@ -60,6 +60,10 @@ func RunDflyMonitorFlow(
 		_, wfData, err := common.RunDflyDepgraphTest(
 			ctx, inputDir, depGraphs, clients, orgUUID, localPolicy, reachOpts, ostest.RunTestWithResources,
 		)
+		if !jsonOutput && isNoSupportedFilesFoundError(err) {
+			projects = append(projects, monitoredProject{path: inputDir, err: err})
+			continue
+		}
 		if err != nil {
 			return nil, fmt.Errorf("failed to run depgraph flow: %w", err)
 		}

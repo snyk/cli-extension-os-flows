@@ -330,6 +330,85 @@ func Test_RunDflyMonitorFlow_WhenADirectoryFailsToResolve_ThenFailsAfterMonitori
 	)
 }
 
+func Test_RunDflyMonitorFlow_WhenADirectoryHasNoSupportedFiles_ThenFailsWithLegacysOutputAfterMonitoringTheNext(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	ctx, orgID, _ := setupDflyTestFixture(t, ctrl)
+	emptyDir, healthyDir := t.TempDir(), t.TempDir()
+	frontendName := "frontend-project"
+	frontendURL := "https://app.snyk.io/org/some-org/project/" + uuid.NewString() + "/history/" + uuid.NewString()
+	mockTestClient := setupMockTestClientWithComponents(ctrl, testapi.Pass, []testapi.TestComponent{
+		{Key: "npm:frontend", ProjectName: &frontendName, SnapshotUrl: &frontendURL, ScanType: testapi.FindingTypeSca},
+	})
+	resolver := resolverPerInputDir{
+		emptyDir: common.NewFakeDepgraphResolver(nil, nil),
+		healthyDir: common.NewFakeDepgraphResolver(
+			[]common.DepgraphWithIdentity{newDepgraphWithIdentity(common.Identity{Type: "npm", Name: "frontend"})}, nil),
+	}
+
+	_, err := osmonitor.RunDflyMonitorFlow(
+		ctx, []string{emptyDir, healthyDir}, orgID,
+		common.FlowClients{FileUploadClient: fileupload.NewFakeClient(), TestClient: mockTestClient},
+		resolver,
+	)
+
+	var catalogErr snyk_errors.Error
+	require.ErrorAs(t, err, &catalogErr)
+	assert.Empty(t, catalogErr.Description, "legacy's error carries no description")
+	assert.Equal(t,
+		"\nMonitoring "+emptyDir+"...\n\n"+
+			noSupportedFilesMessage(emptyDir)+
+			"\n\n-------------------------------------------------------\n"+
+			"\nMonitoring "+healthyDir+" (frontend-project)...\n\n"+
+			"Explore this snapshot at "+frontendURL+"\n\n"+
+			"Notifications about newly disclosed issues related to these dependencies will be emailed to you.\n",
+		catalogErr.Detail,
+	)
+}
+
+func Test_RunDflyMonitorFlow_WhenAnyDirectoryHasNoSupportedFiles_ThenFailsWithTheNoSupportedFilesCode(t *testing.T) {
+	brokenResolver := common.NewFakeDepgraphResolver(nil,
+		snyk_cli_errors.NewGeneralSCAFailureError("Dependency snyk was not found in package-lock.json."))
+	emptyResolver := common.NewFakeDepgraphResolver(nil, nil)
+
+	for name, resolvers := range map[string][]common.DepgraphResolver{
+		"the only directory":                  {emptyResolver},
+		"after a directory failed to resolve": {brokenResolver, emptyResolver},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+
+			ctx, orgID, _ := setupDflyTestFixture(t, ctrl)
+			inputDirs := make([]string, 0, len(resolvers))
+			resolver := resolverPerInputDir{}
+			for _, dirResolver := range resolvers {
+				dir := t.TempDir()
+				inputDirs = append(inputDirs, dir)
+				resolver[dir] = dirResolver
+			}
+
+			_, err := osmonitor.RunDflyMonitorFlow(
+				ctx, inputDirs, orgID,
+				common.FlowClients{FileUploadClient: fileupload.NewFakeClient(), TestClient: gafclientmocks.NewMockTestClient(ctrl)},
+				resolver,
+			)
+
+			var catalogErr snyk_errors.Error
+			require.ErrorAs(t, err, &catalogErr)
+			assert.Equal(t, snyk_cli_errors.NewNoSupportedFilesFoundError("").ErrorCode, catalogErr.ErrorCode,
+				"legacy exits 3 when any directory has no supported files")
+		})
+	}
+}
+
+func noSupportedFilesMessage(dir string) string {
+	return "Could not detect supported target files in " + dir + ".\n" +
+		"Please see our documentation for supported languages and target files: " +
+		"https://snyk.co/udVgQ and make sure you are in the right directory."
+}
+
 func Test_RunDflyMonitorFlow_WhenADirectoryFailsToResolve_WithJSONOutput_ThenReturnsItsError(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
