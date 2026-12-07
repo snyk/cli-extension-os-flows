@@ -169,7 +169,7 @@ func Test_RunDflyMonitorFlow_PrintsLegacyMonitorOutputPerProject(t *testing.T) {
 	)
 }
 
-func Test_RunDflyMonitorFlow_WhenTheComponentHasNoNameOrSnapshotURL_ThenPrintsAPlaceholderNameAndNoLink(t *testing.T) {
+func Test_RunDflyMonitorFlow_WhenTheComponentHasNoNameOrSnapshotURL_ThenPrintsNeither(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
@@ -192,7 +192,7 @@ func Test_RunDflyMonitorFlow_WhenTheComponentHasNoNameOrSnapshotURL_ThenPrintsAP
 
 	require.Len(t, wfData, 1)
 	assert.Equal(t,
-		"\nMonitoring "+inputDir+" (placeholder-project-name)...\n\n"+
+		"\nMonitoring "+inputDir+"...\n\n"+
 			"Notifications about newly disclosed issues related to these dependencies will be emailed to you.\n",
 		string(wfData[0].GetPayload().([]byte)),
 	)

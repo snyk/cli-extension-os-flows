@@ -13,10 +13,8 @@ import (
 	"github.com/snyk/cli-extension-os-flows/internal/commands/ostest"
 	"github.com/snyk/cli-extension-os-flows/internal/common"
 	"github.com/snyk/cli-extension-os-flows/internal/presenters"
+	"github.com/snyk/cli-extension-os-flows/internal/util"
 )
-
-// TODO(OSF-513): drop once the test API fills in the component's project name.
-const placeholderProjectName = "placeholder-project-name"
 
 type monitoredProject struct {
 	path        string
@@ -46,15 +44,11 @@ func monitoredProjects(inputDir string, depGraphs []common.DepgraphWithIdentity,
 	projects := make([]monitoredProject, 0, len(depGraphs))
 	for _, dg := range depGraphs {
 		component := components[componentKey(dg.Identity)]
-		name := placeholderProjectName
-		if component.ProjectName != nil && *component.ProjectName != "" {
-			name = *component.ProjectName
-		}
-		var snapshotURL string
-		if component.SnapshotUrl != nil {
-			snapshotURL = *component.SnapshotUrl
-		}
-		projects = append(projects, monitoredProject{path: inputDir, name: name, snapshotURL: snapshotURL})
+		projects = append(projects, monitoredProject{
+			path:        inputDir,
+			name:        util.DefaultValue(component.ProjectName, ""),
+			snapshotURL: util.DefaultValue(component.SnapshotUrl, ""),
+		})
 	}
 	return projects
 }
