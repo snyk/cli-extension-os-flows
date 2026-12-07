@@ -6,10 +6,24 @@ import (
 
 	"github.com/snyk/cli-extension-os-flows/internal/common"
 
+	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/orchestrator"
 	"github.com/snyk/go-application-framework/pkg/workflow"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestGetDepGraph_WithTheUnifiedTestAPIAndSeveralInputDirectories_ResolvesTheDirectoryItIsGiven(t *testing.T) {
+	dirA, dirB := t.TempDir(), t.TempDir()
+	ictx, legacyCLIArgs := invocationContextWithFakeLegacyCLI(t, dirA, dirB)
+	ictx.GetConfiguration().Set(orchestrator.FlagUnifiedTestAPIOsCLI.Key, true)
+
+	_, err := common.GetDepGraph(ictx, dirB)
+
+	require.NoError(t, err)
+	require.Len(t, *legacyCLIArgs, 1)
+	assert.Contains(t, (*legacyCLIArgs)[0], dirB)
+	assert.NotContains(t, (*legacyCLIArgs)[0], dirA)
+}
 
 func TestOutputConversion_WhenAllFieldsArePresent(t *testing.T) {
 	data := workflow.NewData(mustBeURL(t, "https://abc.com/def"), "application/json", []byte("dep graph JSON bytes"))

@@ -177,7 +177,7 @@ func optionalMetaDataBytes(data workflow.Data, key string) []byte {
 }
 
 func getDepgraphsFromOrchestrator(ictx workflow.InvocationContext, inputDir string, opts *ecosystems.SCAPluginOptions) ([]RawDepGraphWithMeta, error) {
-	registry, err := orchestrator.NewDefaultPluginRegistry(ictx)
+	registry, err := orchestrator.NewDefaultPluginRegistry(withInputDir(ictx, inputDir))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create plugin registry: %w", err)
 	}
