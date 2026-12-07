@@ -48,16 +48,15 @@ func RunDflyMonitorFlow(
 			return nil, fmt.Errorf("failed to resolve reachability options: %w", err)
 		}
 
-		recorder := &recordingDepgraphResolver{DepgraphResolver: dgResolver}
 		_, wfData, err := common.RunDflyDepgraphFlow(
-			ctx, inputDir, recorder, clients, orgUUID, localPolicy, reachOpts, ostest.RunTestWithResources,
+			ctx, inputDir, dgResolver, clients, orgUUID, localPolicy, reachOpts, ostest.RunTestWithResources,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to run depgraph flow: %w", err)
 		}
 
 		allWfData = append(allWfData, wfData...)
-		projects = append(projects, monitoredProjects(inputDir, recorder.depGraphs, wfData)...)
+		projects = append(projects, monitoredProjects(inputDir, wfData)...)
 	}
 
 	if cfg.GetBool(outputworkflow.OutputConfigKeyJSON) || cfg.GetString(outputworkflow.OutputConfigKeyJSONFile) != "" {

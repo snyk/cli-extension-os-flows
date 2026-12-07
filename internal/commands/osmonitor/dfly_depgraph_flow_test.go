@@ -130,7 +130,7 @@ func Test_RunDflyMonitorFlow_UploadFailure(t *testing.T) {
 	assert.ErrorContains(t, err, "failed to upload dependency graphs")
 }
 
-func Test_RunDflyMonitorFlow_PrintsLegacyMonitorOutputPerProject(t *testing.T) {
+func Test_RunDflyMonitorFlow_PrintsLegacyMonitorOutputPerTestComponent(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
@@ -158,12 +158,12 @@ func Test_RunDflyMonitorFlow_PrintsLegacyMonitorOutputPerProject(t *testing.T) {
 	require.Len(t, wfData, 1)
 	assert.Equal(t, "text/plain", wfData[0].GetContentType())
 	assert.Equal(t,
-		"\nMonitoring "+inputDir+" (frontend-project)...\n\n"+
-			"Explore this snapshot at "+frontendURL+"\n\n"+
+		"\nMonitoring "+inputDir+" (backend-project)...\n\n"+
+			"Explore this snapshot at "+backendURL+"\n\n"+
 			"Notifications about newly disclosed issues related to these dependencies will be emailed to you.\n"+
 			"\n\n-------------------------------------------------------\n"+
-			"\nMonitoring "+inputDir+" (backend-project)...\n\n"+
-			"Explore this snapshot at "+backendURL+"\n\n"+
+			"\nMonitoring "+inputDir+" (frontend-project)...\n\n"+
+			"Explore this snapshot at "+frontendURL+"\n\n"+
 			"Notifications about newly disclosed issues related to these dependencies will be emailed to you.\n",
 		string(wfData[0].GetPayload().([]byte)),
 	)
