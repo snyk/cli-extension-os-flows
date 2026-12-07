@@ -39,6 +39,14 @@ func TestCollectDepgraphs_AllProjects_ReturnsResolvedGraphsAlongsideFailedManife
 	assert.Equal(t, filepath.Join(collectInputDir, "go.mod"), failed[0].TargetFile)
 }
 
+func TestCollectDepgraphs_KeepsTheManifestPathOfEachResolvedGraph(t *testing.T) {
+	dgs, _, err := collectDepgraphs(configuration.New(), io.Discard, resultsChannel(resolvedResult()), collectInputDir)
+
+	require.NoError(t, err)
+	require.Len(t, dgs, 1)
+	assert.Equal(t, "package.json", dgs[0].ManifestPath)
+}
+
 func TestCollectDepgraphs_WithoutAllProjects_ReturnsTheFirstErrorAfterReadingEveryResult(t *testing.T) {
 	resolveErr := errors.New("go: inconsistent vendoring")
 	results := resultsChannel(

@@ -3,6 +3,8 @@ package common
 import (
 	"fmt"
 	"io"
+	"path"
+	"path/filepath"
 	"strings"
 
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems"
@@ -29,8 +31,40 @@ type Identity struct {
 
 // DepgraphWithIdentity holds a dependency graphs and its associated identity information.
 type DepgraphWithIdentity struct {
-	DepGraph *depgraph.DepGraph `json:"depGraph"`
-	Identity Identity           `json:"identity"`
+	DepGraph     *depgraph.DepGraph `json:"depGraph"`
+	Identity     Identity           `json:"identity"`
+	ManifestPath string             `json:"manifestPath,omitempty"`
+}
+
+// BuildDepgraphWithIdentity pairs a resolved dependency graph with its project identity and manifest path.
+func BuildDepgraphWithIdentity(cfg configuration.Configuration, inputDir string, res *ecosystems.SCAResult) DepgraphWithIdentity {
+	return DepgraphWithIdentity{
+		DepGraph:     res.DepGraph,
+		Identity:     BuildIdentity(cfg, &res.ProjectDescriptor),
+		ManifestPath: manifestPath(inputDir, res.ResolverMetadata),
+	}
+}
+
+func manifestPath(inputDir string, meta *ecosystems.ResolverMetadata) string {
+	if meta == nil || meta.NormalisedTargetFile == "" {
+		return ""
+	}
+	manifest := meta.NormalisedTargetFile
+	if filepath.IsAbs(manifest) {
+		absInputDir, err := filepath.Abs(inputDir)
+		if err != nil {
+			return ""
+		}
+		manifest, err = filepath.Rel(absInputDir, manifest)
+		if err != nil {
+			return ""
+		}
+	}
+	manifest = path.Clean(filepath.ToSlash(manifest))
+	if manifest == ".." || strings.HasPrefix(manifest, "../") {
+		return ""
+	}
+	return manifest
 }
 
 // BuildIdentity constructs an Identity from a project descriptor.
@@ -107,10 +141,7 @@ func collectDepgraphs(
 	for res := range results {
 		switch {
 		case res.Error == nil:
-			dgs = append(dgs, DepgraphWithIdentity{
-				DepGraph: res.DepGraph,
-				Identity: BuildIdentity(cfg, &res.ProjectDescriptor),
-			})
+			dgs = append(dgs, BuildDepgraphWithIdentity(cfg, inputDir, &res))
 		case isTimeoutError(res.Error):
 			if deadlineErr == nil {
 				deadlineErr = res.Error

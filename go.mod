@@ -18,7 +18,7 @@ require (
 	github.com/snyk/cli-extension-dep-graph/v2 v2.6.0
 	github.com/snyk/dep-graph/go v0.0.0-20260127160647-c836da762c62
 	github.com/snyk/error-catalog-golang-public v0.0.0-20261126110834-2892d95ba912
-	github.com/snyk/go-application-framework v0.61.1-0.20261207072147-7d9988b1d3a1
+	github.com/snyk/go-application-framework v0.63.0
 	github.com/spf13/pflag v1.0.10
 	github.com/stretchr/testify v1.11.1
 	golang.org/x/net v0.62.0
