@@ -59,7 +59,7 @@ func RunDflyMonitorFlow(
 		}
 
 		allWfData = append(allWfData, wfData...)
-		projects = append(projects, monitoredProjects(inputDir, recorder.depGraphs, wfData)...)
+		projects = append(projects, monitoredProjects(inputDir, wfData)...)
 		failed = append(failed, recorder.failed...)
 	}
 

@@ -4,11 +4,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"strings"
 
-	"github.com/google/uuid"
 	"github.com/snyk/go-application-framework/pkg/apiclients/testapi"
-	"github.com/snyk/go-application-framework/pkg/configuration"
 	"github.com/snyk/go-application-framework/pkg/utils/ufm"
 	"github.com/snyk/go-application-framework/pkg/workflow"
 
@@ -16,23 +13,20 @@ import (
 	"github.com/snyk/cli-extension-os-flows/internal/commands/ostest"
 	"github.com/snyk/cli-extension-os-flows/internal/common"
 	"github.com/snyk/cli-extension-os-flows/internal/presenters"
+	"github.com/snyk/cli-extension-os-flows/internal/util"
 )
 
-// TODO(OSF-513): use the snapshot ID once the test API returns it.
-const placeholderSnapshotID = "00000000-0000-0000-0000-000000000000"
-
 type monitoredProject struct {
-	path      string
-	name      string
-	projectID *uuid.UUID
+	path        string
+	name        string
+	snapshotURL string
 }
 
-// recordingDepgraphResolver keeps the dep graphs it resolves and the manifests it could not, so each
-// monitored project and each failed manifest can be reported after the test has run.
+// recordingDepgraphResolver keeps the manifests it could not resolve, so each one can be reported
+// after the test has run.
 type recordingDepgraphResolver struct {
 	common.DepgraphResolver
-	depGraphs []common.DepgraphWithIdentity
-	failed    []common.FailedProjectError
+	failed []common.FailedProjectError
 }
 
 func (r *recordingDepgraphResolver) GetDepGraphsWithIdentity(
@@ -40,96 +34,49 @@ func (r *recordingDepgraphResolver) GetDepGraphsWithIdentity(
 	inputDir string,
 ) ([]common.DepgraphWithIdentity, []common.FailedProjectError, error) {
 	depGraphs, failed, err := r.DepgraphResolver.GetDepGraphsWithIdentity(ictx, inputDir)
-	r.depGraphs = depGraphs
 	r.failed = failed
 	//nolint:wrapcheck // The recorder is transparent; the flow wraps the resolver's error.
 	return depGraphs, failed, err
 }
 
-func monitoredProjects(inputDir string, depGraphs []common.DepgraphWithIdentity, wfData []workflow.Data) []monitoredProject {
-	projectIDs := componentProjectIDs(wfData)
-	projects := make([]monitoredProject, 0, len(depGraphs))
-	for _, dg := range depGraphs {
+func monitoredProjects(inputDir string, wfData []workflow.Data) []monitoredProject {
+	components := testComponents(wfData)
+	projects := make([]monitoredProject, 0, len(components))
+	for _, component := range components {
 		projects = append(projects, monitoredProject{
-			path:      inputDir,
-			name:      projectName(dg),
-			projectID: projectIDs[componentKey(dg.Identity)],
+			path:        inputDir,
+			name:        util.DefaultValue(component.ProjectName, ""),
+			snapshotURL: util.DefaultValue(component.SnapshotUrl, ""),
 		})
 	}
 	return projects
 }
 
-func componentProjectIDs(wfData []workflow.Data) map[string]*uuid.UUID {
-	projectIDs := map[string]*uuid.UUID{}
+// testComponents lists the test's components in the order the test returned them; each carries
+// the name and snapshot link of the project it was monitored as.
+func testComponents(wfData []workflow.Data) []testapi.TestComponent {
+	var components []testapi.TestComponent
 	for _, data := range wfData {
 		for _, result := range ufm.GetTestResultsFromWorkflowData(data) {
-			components, ok := result.Get(testapi.TestResultComponents).(*[]testapi.TestComponent)
-			if !ok || components == nil {
+			resultComponents, ok := result.Get(testapi.TestResultComponents).(*[]testapi.TestComponent)
+			if !ok || resultComponents == nil {
 				continue
 			}
-			for _, component := range *components {
-				if component.ProjectId != nil {
-					projectIDs[component.Key] = component.ProjectId
-				}
-			}
+			components = append(components, *resultComponents...)
 		}
 	}
-	return projectIDs
-}
-
-// componentKey mirrors how sca-engine keys a test component by its identity
-// (componentIDFromIdentity), so a component can be matched to the dep graph it came from.
-func componentKey(identity common.Identity) string {
-	projectType := identity.Type
-	if projectType == "" {
-		projectType = "unknown"
-	}
-
-	discriminator := "unidentified-project"
-	switch {
-	case identity.TargetFile != "":
-		discriminator = identity.TargetFile
-	case identity.Name != "":
-		discriminator = identity.Name
-	}
-
-	key := projectType + ":" + discriminator
-	if identity.TargetRuntime != nil && *identity.TargetRuntime != "" {
-		key += ":" + *identity.TargetRuntime
-	}
-	return key
-}
-
-// projectName is the name legacy monitor prints: the dep graph's root package.
-func projectName(dg common.DepgraphWithIdentity) string {
-	if dg.DepGraph != nil {
-		if root := dg.DepGraph.GetRootPkg(); root != nil && root.Info.Name != "" {
-			return root.Info.Name
-		}
-	}
-	return dg.Identity.Name
+	return components
 }
 
 func monitorOutputData(ctx context.Context, projects []monitoredProject) (workflow.Data, error) {
-	cfg := cmdctx.Config(ctx)
 	progressBar := cmdctx.ProgressBar(ctx)
 
 	//nolint:errcheck // We don't need to fail the command due to UI errors.
 	progressBar.Clear()
 
-	orgSlugOrID := cfg.GetString(configuration.ORGANIZATION_SLUG)
-	if orgSlugOrID == "" {
-		orgSlugOrID = cfg.GetString(configuration.ORGANIZATION)
-	}
-	appURL := strings.TrimSuffix(cfg.GetString(configuration.WEB_APP_URL), "/")
-
 	presented := make([]presenters.MonitoredProject, 0, len(projects))
 	for _, project := range projects {
-		var snapshotURL string
-		if project.projectID != nil {
-			snapshotURL = appURL + "/org/" + orgSlugOrID + "/project/" + project.projectID.String() + "/history/" + placeholderSnapshotID
-		}
-		presented = append(presented, presenters.MonitoredProject{Path: project.path, Name: project.name, SnapshotURL: snapshotURL})
+		presented = append(presented, presenters.MonitoredProject{Path: project.path, Name: project.name, SnapshotURL: project.snapshotURL})
 	}
 
 	var out bytes.Buffer
