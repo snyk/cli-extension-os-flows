@@ -63,6 +63,7 @@ const (
 	FlagPythonCommand           = "command"
 	FlagPythonSkipUnresolved    = "skip-unresolved"
 	FlagPythonPackageManager    = "package-manager"
+	FlagSwiftCleanupBuildDir    = "swift-cleanup-build-dir"
 	FlagRemoteRepoURL           = "remote-repo-url"
 	FlagUnmanagedMaxDepth       = "max-depth"
 	FlagVersion                 = "version"
@@ -190,6 +191,10 @@ func OSTestFlagSet() *pflag.FlagSet {
 	if f := flagSet.Lookup(FlagPythonSkipUnresolved); f != nil {
 		f.NoOptDefVal = "true"
 	}
+	flagSet.String(FlagSwiftCleanupBuildDir, "", "Use --swift-cleanup-build-dir=false to keep the Swift .build folder in each package folder.")
+	if f := flagSet.Lookup(FlagSwiftCleanupBuildDir); f != nil {
+		f.NoOptDefVal = "true"
+	}
 	flagSet.String(FlagPythonPackageManager, "", `Add --package-manager=pip to your command if the file name is not "requirements.txt".`)
 	flagSet.Int(FlagUnmanagedMaxDepth, 0, "Specify the maximum level of archive extraction for unmanaged scanning.")
 	flagSet.Bool(FlagFailFast, false, "Stop scanning after the first vulnerability is found when used with --all-projects.")
@@ -287,6 +292,10 @@ func OSMonitorFlagSet() *pflag.FlagSet {
 	flagSet.String(FlagPythonCommand, "", "Indicate which specific Python commands to use based on the Python version.")
 	flagSet.String(FlagPythonSkipUnresolved, "", "Skip Python packages that cannot be found in the environment.")
 	if f := flagSet.Lookup(FlagPythonSkipUnresolved); f != nil {
+		f.NoOptDefVal = "true"
+	}
+	flagSet.String(FlagSwiftCleanupBuildDir, "", "Use --swift-cleanup-build-dir=false to keep the Swift .build folder in each package folder.")
+	if f := flagSet.Lookup(FlagSwiftCleanupBuildDir); f != nil {
 		f.NoOptDefVal = "true"
 	}
 
