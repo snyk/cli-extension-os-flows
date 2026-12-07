@@ -134,13 +134,14 @@ func Test_RunDflyMonitorFlow_PrintsLegacyMonitorOutputPerProject(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
-	ctx, orgID, cfg := setupDflyTestFixture(t, ctrl)
-	cfg.Set(configuration.WEB_APP_URL, "https://app.snyk.io")
+	ctx, orgID, _ := setupDflyTestFixture(t, ctrl)
 	inputDir := t.TempDir()
-	frontendID, backendID := uuid.New(), uuid.New()
+	frontendName, backendName := "frontend-project", "backend-project"
+	frontendURL := "https://app.snyk.io/org/some-org/project/" + uuid.NewString() + "/history/" + uuid.NewString()
+	backendURL := "https://app.snyk.io/org/some-org/project/" + uuid.NewString() + "/history/" + uuid.NewString()
 	mockTestClient := setupMockTestClientWithComponents(ctrl, testapi.Pass, []testapi.TestComponent{
-		{Key: "gomodules:go.mod", ProjectId: &backendID, ScanType: testapi.FindingTypeSca},
-		{Key: "npm:frontend", ProjectId: &frontendID, ScanType: testapi.FindingTypeSca},
+		{Key: "gomodules:go.mod", ProjectName: &backendName, SnapshotUrl: &backendURL, ScanType: testapi.FindingTypeSca},
+		{Key: "npm:frontend", ProjectName: &frontendName, SnapshotUrl: &frontendURL, ScanType: testapi.FindingTypeSca},
 	})
 	fdr := common.NewFakeDepgraphResolver([]common.DepgraphWithIdentity{
 		newDepgraphWithIdentity(common.Identity{Type: "npm", Name: "frontend"}),
@@ -157,26 +158,27 @@ func Test_RunDflyMonitorFlow_PrintsLegacyMonitorOutputPerProject(t *testing.T) {
 	require.Len(t, wfData, 1)
 	assert.Equal(t, "text/plain", wfData[0].GetContentType())
 	assert.Equal(t,
-		"\nMonitoring "+inputDir+" (frontend)...\n\n"+
-			"Explore this snapshot at https://app.snyk.io/org/some-org/project/"+frontendID.String()+
-			"/history/00000000-0000-0000-0000-000000000000\n\n"+
+		"\nMonitoring "+inputDir+" (frontend-project)...\n\n"+
+			"Explore this snapshot at "+frontendURL+"\n\n"+
 			"Notifications about newly disclosed issues related to these dependencies will be emailed to you.\n"+
 			"\n\n-------------------------------------------------------\n"+
-			"\nMonitoring "+inputDir+" (backend)...\n\n"+
-			"Explore this snapshot at https://app.snyk.io/org/some-org/project/"+backendID.String()+
-			"/history/00000000-0000-0000-0000-000000000000\n\n"+
+			"\nMonitoring "+inputDir+" (backend-project)...\n\n"+
+			"Explore this snapshot at "+backendURL+"\n\n"+
 			"Notifications about newly disclosed issues related to these dependencies will be emailed to you.\n",
 		string(wfData[0].GetPayload().([]byte)),
 	)
 }
 
-func Test_RunDflyMonitorFlow_WhenProjectHasNoProjectID_ThenOmitsTheSnapshotLink(t *testing.T) {
+func Test_RunDflyMonitorFlow_WhenTheComponentHasNoNameOrSnapshotURL_ThenPrintsAPlaceholderNameAndNoLink(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
 	ctx, orgID, _ := setupDflyTestFixture(t, ctrl)
 	inputDir := t.TempDir()
-	mockTestClient := setupMockTestClientWithComponents(ctrl, testapi.Pass, nil)
+	projectID := uuid.New()
+	mockTestClient := setupMockTestClientWithComponents(ctrl, testapi.Pass, []testapi.TestComponent{
+		{Key: "npm:frontend", ProjectId: &projectID, ScanType: testapi.FindingTypeSca},
+	})
 	fdr := common.NewFakeDepgraphResolver([]common.DepgraphWithIdentity{
 		newDepgraphWithIdentity(common.Identity{Type: "npm", Name: "frontend"}),
 	}, nil)
@@ -190,7 +192,7 @@ func Test_RunDflyMonitorFlow_WhenProjectHasNoProjectID_ThenOmitsTheSnapshotLink(
 
 	require.Len(t, wfData, 1)
 	assert.Equal(t,
-		"\nMonitoring "+inputDir+" (frontend)...\n\n"+
+		"\nMonitoring "+inputDir+" (placeholder-project-name)...\n\n"+
 			"Notifications about newly disclosed issues related to these dependencies will be emailed to you.\n",
 		string(wfData[0].GetPayload().([]byte)),
 	)
