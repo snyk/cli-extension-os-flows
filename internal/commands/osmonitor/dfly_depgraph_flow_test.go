@@ -1,10 +1,14 @@
 package osmonitor_test
 
 import (
+	"context"
+	"errors"
 	"testing"
 
 	"github.com/golang/mock/gomock"
 	"github.com/google/uuid"
+	snyk_cli_errors "github.com/snyk/error-catalog-golang-public/cli"
+	"github.com/snyk/error-catalog-golang-public/snyk_errors"
 	"github.com/snyk/go-application-framework/pkg/apiclients/fileupload"
 	gafclientmocks "github.com/snyk/go-application-framework/pkg/apiclients/mocks"
 	"github.com/snyk/go-application-framework/pkg/apiclients/testapi"
@@ -19,6 +23,7 @@ import (
 	"github.com/snyk/cli-extension-os-flows/internal/commands/ostest"
 	"github.com/snyk/cli-extension-os-flows/internal/common"
 	"github.com/snyk/cli-extension-os-flows/internal/constants"
+	"github.com/snyk/cli-extension-os-flows/internal/outputworkflow"
 	"github.com/snyk/cli-extension-os-flows/pkg/flags"
 )
 
@@ -130,7 +135,7 @@ func Test_RunDflyMonitorFlow_UploadFailure(t *testing.T) {
 	assert.ErrorContains(t, err, "failed to upload dependency graphs")
 }
 
-func Test_RunDflyMonitorFlow_PrintsLegacyMonitorOutputPerTestComponent(t *testing.T) {
+func Test_RunDflyMonitorFlow_PrintsAMonitoringBlockPerTestComponent(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
@@ -198,6 +203,172 @@ func Test_RunDflyMonitorFlow_WhenTheComponentHasNoNameOrSnapshotURL_ThenPrintsNe
 	)
 }
 
+func Test_RunDflyMonitorFlow_WhenAManifestFailsToResolve_ThenFailsWithABlockForEveryProject(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	ctx, orgID, _ := setupDflyTestFixture(t, ctrl)
+	inputDir := t.TempDir()
+	frontendName := "frontend-project"
+	frontendURL := "https://app.snyk.io/org/some-org/project/" + uuid.NewString() + "/history/" + uuid.NewString()
+	mockTestClient := setupMockTestClientWithComponents(ctrl, testapi.Pass, []testapi.TestComponent{
+		{Key: "npm:frontend", ProjectName: &frontendName, SnapshotUrl: &frontendURL, ScanType: testapi.FindingTypeSca},
+	})
+	fdr := common.NewFakeDepgraphResolverWithFailures(
+		[]common.DepgraphWithIdentity{newDepgraphWithIdentity(common.Identity{Type: "npm", Name: "frontend"})},
+		[]common.FailedProjectError{{TargetFile: "/repo/go.mod", Err: errors.New("go: inconsistent vendoring")}},
+	)
+
+	_, err := osmonitor.RunDflyMonitorFlow(
+		ctx, []string{inputDir}, orgID,
+		common.FlowClients{FileUploadClient: fileupload.NewFakeClient(), TestClient: mockTestClient},
+		fdr,
+	)
+
+	var catalogErr snyk_errors.Error
+	require.ErrorAs(t, err, &catalogErr)
+	assert.Equal(t, snyk_cli_errors.NewGeneralCLIFailureError("").ErrorCode, catalogErr.ErrorCode)
+	assert.Empty(t, catalogErr.Description, "no generic description is shown above the project blocks")
+	assert.Equal(t,
+		"\nMonitoring /repo/go.mod...\n\n"+
+			"go: inconsistent vendoring"+
+			"\n\n-------------------------------------------------------\n"+
+			"\nMonitoring "+inputDir+" (frontend-project)...\n\n"+
+			"Explore this snapshot at "+frontendURL+"\n\n"+
+			"Notifications about newly disclosed issues related to these dependencies will be emailed to you.\n",
+		catalogErr.Detail,
+	)
+}
+
+func Test_RunDflyMonitorFlow_WithJSON_WhenAManifestFailsToResolve_ThenPrintsAnEntryForEveryProjectAndFails(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	ctx, orgID := setupDflyJSONTestFixture(t, ctrl)
+	inputDir := t.TempDir()
+	frontendName := "frontend-project"
+	frontendURL := "https://app.snyk.io/org/some-org/project/" + uuid.NewString() + "/history/" + uuid.NewString()
+	mockTestClient := setupMockTestClientWithComponents(ctrl, testapi.Pass, []testapi.TestComponent{
+		{Key: "npm:frontend", ProjectName: &frontendName, SnapshotUrl: &frontendURL, ScanType: testapi.FindingTypeSca},
+	})
+	fdr := common.NewFakeDepgraphResolverWithFailures(
+		[]common.DepgraphWithIdentity{newDepgraphWithIdentity(common.Identity{Type: "npm", Name: "frontend"})},
+		[]common.FailedProjectError{{TargetFile: "/repo/go.mod", Err: errors.New("go: inconsistent vendoring")}},
+	)
+
+	var wfData []workflow.Data
+	var err error
+	stdout := captureStdout(t, func() {
+		wfData, err = osmonitor.RunDflyMonitorFlow(
+			ctx, []string{inputDir}, orgID,
+			common.FlowClients{FileUploadClient: fileupload.NewFakeClient(), TestClient: mockTestClient},
+			fdr,
+		)
+	})
+
+	assert.Nil(t, wfData)
+	var catalogErr snyk_errors.Error
+	require.ErrorAs(t, err, &catalogErr)
+	assert.Equal(t, snyk_cli_errors.NewGeneralCLIFailureError("").ErrorCode, catalogErr.ErrorCode, "exits 2")
+	assert.Equal(t, true, catalogErr.Meta["hasBeenDisplayed"], "the CLI must not print the error after the JSON")
+	assert.Equal(t, `[
+  {
+    "ok": false,
+    "error": "Server returned unexpected error for the monitor request. Status code: 500, response: go: inconsistent vendoring",
+    "path": "/repo/go.mod"
+  },
+  {
+    "ok": true,
+    "org": "some-org",
+    "id": "",
+    "isMonitored": true,
+    "uri": "`+frontendURL+`",
+    "path": `+jsonString(t, inputDir)+`,
+    "manageUrl": "https://api.snyk.io/org/some-org/manage",
+    "packageManager": "npm",
+    "projectName": "frontend-project"
+  }
+]
+`, stdout)
+}
+
+func Test_RunDflyMonitorFlow_WhenADirectoryFailsToResolve_ThenFailsAfterMonitoringTheNext(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	ctx, orgID, _ := setupDflyTestFixture(t, ctrl)
+	brokenDir, healthyDir := t.TempDir(), t.TempDir()
+	frontendName := "frontend-project"
+	frontendURL := "https://app.snyk.io/org/some-org/project/" + uuid.NewString() + "/history/" + uuid.NewString()
+	mockTestClient := setupMockTestClientWithComponents(ctrl, testapi.Pass, []testapi.TestComponent{
+		{Key: "npm:frontend", ProjectName: &frontendName, SnapshotUrl: &frontendURL, ScanType: testapi.FindingTypeSca},
+	})
+	resolver := resolverPerInputDir{
+		brokenDir: common.NewFakeDepgraphResolver(nil,
+			snyk_cli_errors.NewGeneralSCAFailureError("Dependency snyk was not found in package-lock.json.")),
+		healthyDir: common.NewFakeDepgraphResolver(
+			[]common.DepgraphWithIdentity{newDepgraphWithIdentity(common.Identity{Type: "npm", Name: "frontend"})}, nil),
+	}
+
+	_, err := osmonitor.RunDflyMonitorFlow(
+		ctx, []string{brokenDir, healthyDir}, orgID,
+		common.FlowClients{FileUploadClient: fileupload.NewFakeClient(), TestClient: mockTestClient},
+		resolver,
+	)
+
+	var catalogErr snyk_errors.Error
+	require.ErrorAs(t, err, &catalogErr)
+	assert.Equal(t, snyk_cli_errors.NewGeneralCLIFailureError("").ErrorCode, catalogErr.ErrorCode)
+	assert.Equal(t,
+		"\nMonitoring "+brokenDir+"...\n\n"+
+			"Dependency snyk was not found in package-lock.json."+
+			"\n\n-------------------------------------------------------\n"+
+			"\nMonitoring "+healthyDir+" (frontend-project)...\n\n"+
+			"Explore this snapshot at "+frontendURL+"\n\n"+
+			"Notifications about newly disclosed issues related to these dependencies will be emailed to you.\n",
+		catalogErr.Detail,
+	)
+}
+
+func Test_RunDflyMonitorFlow_WhenADirectoryFailsToResolve_WithJSONOutput_ThenReturnsItsError(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	ctx, orgID, cfg := setupDflyTestFixture(t, ctrl)
+	cfg.Set(outputworkflow.OutputConfigKeyJSON, true)
+	resolveErr := snyk_cli_errors.NewGeneralSCAFailureError("Dependency snyk was not found in package-lock.json.")
+
+	_, err := osmonitor.RunDflyMonitorFlow(
+		ctx, []string{t.TempDir()}, orgID,
+		common.FlowClients{FileUploadClient: fileupload.NewFakeClient(), TestClient: gafclientmocks.NewMockTestClient(ctrl)},
+		common.NewFakeDepgraphResolver(nil, resolveErr),
+	)
+
+	var catalogErr snyk_errors.Error
+	require.ErrorAs(t, err, &catalogErr)
+	assert.Equal(t, resolveErr.ErrorCode, catalogErr.ErrorCode, "returns the directory's own error")
+	assert.Equal(t, resolveErr.Detail, catalogErr.Detail)
+}
+
+func Test_RunDflyMonitorFlow_WhenResolutionTimesOut_ThenReturnsTheTimeoutError(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	ctx, orgID, _ := setupDflyTestFixture(t, ctrl)
+	timeoutErr := snyk_cli_errors.NewCommandTimeoutError("", snyk_errors.WithCause(context.DeadlineExceeded))
+
+	_, err := osmonitor.RunDflyMonitorFlow(
+		ctx, []string{t.TempDir()}, orgID,
+		common.FlowClients{FileUploadClient: fileupload.NewFakeClient(), TestClient: gafclientmocks.NewMockTestClient(ctrl)},
+		common.NewFakeDepgraphResolver(nil, timeoutErr),
+	)
+
+	assert.ErrorIs(t, err, context.DeadlineExceeded, "a deadline decides the exit code")
+	var catalogErr snyk_errors.Error
+	require.ErrorAs(t, err, &catalogErr)
+	assert.Equal(t, timeoutErr.ErrorCode, catalogErr.ErrorCode)
+}
+
 func Test_RunDflyMonitorFlow_WhenTestFails_ThenReturnsNoDataThatSetsAFailingExitCode(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
@@ -224,7 +395,7 @@ func Test_RunDflyMonitorFlow_WhenTestFails_ThenReturnsNoDataThatSetsAFailingExit
 	}
 }
 
-func Test_RunDflyMonitorFlow_WithJSON_PrintsLegacyMonitorJSONPerTestComponent(t *testing.T) {
+func Test_RunDflyMonitorFlow_WithJSON_ReturnsAResultPerTestComponent(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 

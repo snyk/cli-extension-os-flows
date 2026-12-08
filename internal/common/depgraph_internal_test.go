@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"testing"
 
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems"
@@ -100,7 +101,7 @@ func TestAggregateResults_TimeoutDuringResolutionSurfacesDeadlineExceeded(t *tes
 	results <- ecosystems.SCAResult{Error: context.DeadlineExceeded}
 	close(results)
 
-	_, err := aggregateResults(nil, results, "/test/dir", nil, true)
+	_, err := aggregateResults(io.Discard, results, "/test/dir", nil, true)
 
 	require.Error(t, err)
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
@@ -118,7 +119,7 @@ func TestAggregateResults_TimeoutTakesPrecedenceOverPartialSuccess(t *testing.T)
 	results <- ecosystems.SCAResult{Error: context.DeadlineExceeded}
 	close(results)
 
-	_, err := aggregateResults(nil, results, "/test/dir", nil, true)
+	_, err := aggregateResults(io.Discard, results, "/test/dir", nil, true)
 
 	require.Error(t, err)
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
@@ -133,7 +134,7 @@ func TestAggregateResults_NonTimeoutFailureKeepsGenericAllProjectsFailedMessage(
 	results <- ecosystems.SCAResult{Error: errors.New("boom")}
 	close(results)
 
-	_, err := aggregateResults(nil, results, "/test/dir", nil, true)
+	_, err := aggregateResults(io.Discard, results, "/test/dir", nil, true)
 
 	require.Error(t, err)
 	assert.False(t, errors.Is(err, context.DeadlineExceeded))
@@ -144,7 +145,7 @@ func TestAggregateResults_NoProjectsDetectedReturnsNoSupportedFilesFound(t *test
 	results := make(chan ecosystems.SCAResult)
 	close(results)
 
-	_, err := aggregateResults(nil, results, "/test/dir", nil, false)
+	_, err := aggregateResults(io.Discard, results, "/test/dir", nil, false)
 
 	require.Error(t, err)
 

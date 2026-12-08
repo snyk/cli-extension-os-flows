@@ -10,6 +10,8 @@ import (
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/orchestrator"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/identity"
 	"github.com/snyk/dep-graph/go/pkg/depgraph"
+	snyk_cli_errors "github.com/snyk/error-catalog-golang-public/cli"
+	"github.com/snyk/error-catalog-golang-public/snyk_errors"
 	"github.com/snyk/go-application-framework/pkg/configuration"
 	"github.com/snyk/go-application-framework/pkg/workflow"
 
@@ -82,7 +84,7 @@ type depgraphResolver struct{}
 
 // DepgraphResolver is the interface for resolving dependency graphs with their associated identities.
 type DepgraphResolver interface {
-	GetDepGraphsWithIdentity(ictx workflow.InvocationContext, inputDir string) ([]DepgraphWithIdentity, error)
+	GetDepGraphsWithIdentity(ictx workflow.InvocationContext, inputDir string) ([]DepgraphWithIdentity, []FailedProjectError, error)
 }
 
 // NewDepgraphResolver creates a new DepgraphResolver.
@@ -92,7 +94,10 @@ func NewDepgraphResolver() DepgraphResolver {
 
 // GetDepGraphsWithIdentity retrieves the dependency graphs for the given invocation context and input directory
 // using the ecosystems orchestrator.
-func (dr *depgraphResolver) GetDepGraphsWithIdentity(ictx workflow.InvocationContext, inputDir string) ([]DepgraphWithIdentity, error) {
+func (dr *depgraphResolver) GetDepGraphsWithIdentity(
+	ictx workflow.InvocationContext,
+	inputDir string,
+) ([]DepgraphWithIdentity, []FailedProjectError, error) {
 	config := ictx.GetConfiguration()
 	logger := ictx.GetEnhancedLogger()
 
@@ -102,25 +107,61 @@ func (dr *depgraphResolver) GetDepGraphsWithIdentity(ictx workflow.InvocationCon
 	rawFlags[0] = strings.Replace(rawFlags[0], "monitor", "test", 1)
 	opts, err := ecosystems.NewPluginOptionsFromRawFlags(rawFlags)
 	if err != nil {
-		return nil, fmt.Errorf("failed to convert raw flags to options: %w", err)
+		return nil, nil, fmt.Errorf("failed to convert raw flags to options: %w", err)
 	}
 
 	logger.Info().Msgf("invoking ecosystems orchestrator with raw flags: %s", rawFlags)
 	registry, err := orchestrator.NewDefaultPluginRegistry(ictx)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create plugin registry: %w", err)
+		return nil, nil, fmt.Errorf("failed to create plugin registry: %w", err)
 	}
 
 	results := registry.ResolveDepgraphs(inputDir, opts)
 
-	dgs := make([]DepgraphWithIdentity, 0)
-	for res := range results {
-		if res.Error != nil {
-			return nil, res.Error
-		}
-		dgs = append(dgs, BuildDepgraphWithIdentity(config, inputDir, &res))
+	dgs, failed, err := collectDepgraphs(config, results, inputDir)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	logger.Info().Msgf("generated %d dependency graph(s)", len(dgs))
-	return dgs, nil
+	return dgs, failed, nil
+}
+
+func collectDepgraphs(
+	cfg configuration.Configuration,
+	results <-chan ecosystems.SCAResult,
+	inputDir string,
+) ([]DepgraphWithIdentity, []FailedProjectError, error) {
+	dgs := make([]DepgraphWithIdentity, 0)
+	var failed []FailedProjectError
+	for res := range results {
+		if res.Error != nil {
+			failed = append(failed, newFailedProjectError(inputDir, &res))
+			continue
+		}
+		dgs = append(dgs, BuildDepgraphWithIdentity(cfg, inputDir, &res))
+	}
+
+	if err := resolutionError(failed, len(dgs), cfg.GetBool(flags.FlagAllProjects)); err != nil {
+		return nil, nil, err
+	}
+	return dgs, failed, nil
+}
+
+func resolutionError(failed []FailedProjectError, resolved int, allProjects bool) error {
+	if len(failed) == 0 {
+		return nil
+	}
+	for _, f := range failed {
+		if isTimeoutError(f.Err) {
+			return snyk_cli_errors.NewCommandTimeoutError("", snyk_errors.WithCause(f.Err))
+		}
+	}
+	if !allProjects || (resolved == 0 && len(failed) == 1) {
+		return failed[0].Err
+	}
+	if resolved == 0 {
+		return newAllProjectsFailedError(failed)
+	}
+	return nil
 }

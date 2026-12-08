@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -183,6 +184,44 @@ func Test_RunDflyDepgraphFlow_HumanReadable(t *testing.T) {
 
 	testResult := ufm.GetTestResultsFromWorkflowData(outputData[3])
 	require.Len(t, testResult, 1)
+}
+
+func Test_RunDflyDepgraphFlow_WhenSomeManifestsFailToResolve_ThenWarnsAboutThem(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockIctx := setupDflyInvocationContext(t, ctrl, false)
+	mockTestClient, _ := setupDflyCapturingTestClient(ctrl)
+	fdr := common.NewFakeDepgraphResolverWithFailures(
+		[]common.DepgraphWithIdentity{dflySinglePkgDepgraph()},
+		[]common.FailedProjectError{{TargetFile: "/repo/go.mod", Err: errors.New("go: inconsistent vendoring")}},
+	)
+
+	ctx := t.Context()
+	ctx = cmdctx.WithIctx(ctx, mockIctx)
+	ctx = cmdctx.WithLogger(ctx, &dflyNopLogger)
+	ctx = cmdctx.WithProgressBar(ctx, &dflyNopProgressBar)
+	ctx = cmdctx.WithConfig(ctx, mockIctx.GetConfiguration())
+
+	var err error
+	warnings := captureStderr(t, func() {
+		_, _, err = common.RunDflyDepgraphFlow(
+			ctx,
+			".",
+			fdr,
+			common.FlowClients{FileUploadClient: fileupload.NewFakeClient(), TestClient: mockTestClient},
+			uuid.New(),
+			nil,
+			nil,
+			ostest.RunTestWithResources,
+		)
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t,
+		"/repo/go.mod:\n  go: inconsistent vendoring\n"+
+			"✗ 1/2 potential projects failed to get dependencies.\n",
+		warnings)
 }
 
 func Test_RunDflyDepgraphFlow_UploadingDepgraphsFail(t *testing.T) {
@@ -906,19 +945,46 @@ func (f *failingPolicyFileUpload) CreateRevisionFromChan(ctx context.Context, pa
 }
 
 func newDflySinglePkgResolver() common.DepgraphResolver {
-	return common.NewFakeDepgraphResolver([]common.DepgraphWithIdentity{
-		{
-			Identity: common.Identity{TargetFile: "proj/package.json"},
-			DepGraph: &depgraph.DepGraph{
-				SchemaVersion: "1.2.0",
-				PkgManager:    depgraph.PkgManager{Name: "npm"},
-				Pkgs: []depgraph.Pkg{
-					{ID: "proj@1.0.0", Info: depgraph.PkgInfo{Name: "proj", Version: "1.0.0"}},
-				},
-				Graph: depgraph.Graph{RootNodeID: "root"},
+	return common.NewFakeDepgraphResolver([]common.DepgraphWithIdentity{dflySinglePkgDepgraph()}, nil)
+}
+
+func dflySinglePkgDepgraph() common.DepgraphWithIdentity {
+	return common.DepgraphWithIdentity{
+		Identity: common.Identity{TargetFile: "proj/package.json"},
+		DepGraph: &depgraph.DepGraph{
+			SchemaVersion: "1.2.0",
+			PkgManager:    depgraph.PkgManager{Name: "npm"},
+			Pkgs: []depgraph.Pkg{
+				{ID: "proj@1.0.0", Info: depgraph.PkgInfo{Name: "proj", Version: "1.0.0"}},
 			},
+			Graph: depgraph.Graph{RootNodeID: "root"},
 		},
-	}, nil)
+	}
+}
+
+func captureStderr(t *testing.T, run func()) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	require.NoError(t, err)
+
+	original := os.Stderr
+	os.Stderr = w
+	defer func() { os.Stderr = original }()
+
+	output := make(chan string, 1)
+	go func() {
+		captured, readErr := io.ReadAll(r)
+		if readErr != nil {
+			captured = append(captured, readErr.Error()...)
+		}
+		output <- string(captured)
+	}()
+
+	run()
+	require.NoError(t, w.Close())
+	captured := <-output
+	require.NoError(t, r.Close())
+	return captured
 }
 
 func setupDflyCapturingTestClient(ctrl *gomock.Controller) (*gafclientmocks.MockTestClient, *testapi.StartTestParams) {

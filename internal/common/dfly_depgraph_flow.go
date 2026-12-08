@@ -59,20 +59,45 @@ func RunDflyDepgraphFlow(
 	reachabilityOpts *ReachabilityOpts,
 	runTest RunTestWithResourcesFunc,
 ) ([]definitions.LegacyVulnerabilityResponse, []workflow.Data, error) {
-	ictx := cmdctx.Ictx(ctx)
-	cfg := cmdctx.Config(ctx)
-	logger := cmdctx.Logger(ctx)
-	progressBar := cmdctx.ProgressBar(ctx)
-	inst := cmdctx.Instrumentation(ctx)
-
-	logger.Info().Msg("Starting open source test")
-
-	progressBar.SetTitle("Listing dependencies...")
-
-	depGraphs, err := dgResolver.GetDepGraphsWithIdentity(ictx, inputDir)
+	depGraphs, failed, err := ResolveDflyDepgraphs(ctx, inputDir, dgResolver)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to extract dependency graphs: %w", err)
 	}
+	if cfg := cmdctx.Config(ctx); cfg != nil && len(failed) > 0 {
+		warnPartialFailure(partialFailureWarnings(cfg), failed, len(depGraphs)+len(failed))
+	}
+
+	return RunDflyDepgraphTest(ctx, inputDir, depGraphs, clients, orgUUID, localPolicy, reachabilityOpts, runTest)
+}
+
+// ResolveDflyDepgraphs resolves the dependency graphs in inputDir, along with the manifests it could not resolve.
+func ResolveDflyDepgraphs(
+	ctx context.Context,
+	inputDir string,
+	dgResolver DepgraphResolver,
+) ([]DepgraphWithIdentity, []FailedProjectError, error) {
+	cmdctx.Logger(ctx).Info().Msg("Starting open source test")
+
+	cmdctx.ProgressBar(ctx).SetTitle("Listing dependencies...")
+
+	//nolint:wrapcheck // Callers decide how to report a directory that could not be resolved.
+	return dgResolver.GetDepGraphsWithIdentity(cmdctx.Ictx(ctx), inputDir)
+}
+
+// RunDflyDepgraphTest uploads depGraphs and tests them, fully through dragonfly.
+func RunDflyDepgraphTest(
+	ctx context.Context,
+	inputDir string,
+	depGraphs []DepgraphWithIdentity,
+	clients FlowClients,
+	orgUUID uuid.UUID,
+	localPolicy *testapi.LocalPolicy,
+	reachabilityOpts *ReachabilityOpts,
+	runTest RunTestWithResourcesFunc,
+) ([]definitions.LegacyVulnerabilityResponse, []workflow.Data, error) {
+	cfg := cmdctx.Config(ctx)
+	logger := cmdctx.Logger(ctx)
+	inst := cmdctx.Instrumentation(ctx)
 
 	if len(depGraphs) == 0 {
 		return nil, nil, newNoSupportedFilesFoundError(inputDir)
