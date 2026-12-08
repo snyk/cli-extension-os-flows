@@ -19,7 +19,6 @@ import (
 // RunDflyMonitorFlow runs the dragonfly depgraph flow for `snyk monitor`.
 // It iterates over all input directories, resolves dep graphs, uploads them,
 // runs a test with monitor=true, and returns legacy monitor's per-project output.
-// With JSON output it returns the test's workflow output instead.
 func RunDflyMonitorFlow(
 	ctx context.Context,
 	inputDirs []string,
@@ -29,7 +28,6 @@ func RunDflyMonitorFlow(
 ) ([]workflow.Data, error) {
 	cfg := cmdctx.Config(ctx)
 	cfg.Set(flags.FlagMonitor, true)
-	var allWfData []workflow.Data
 	var projects []monitoredProject
 
 	for _, inputDir := range inputDirs {
@@ -55,30 +53,17 @@ func RunDflyMonitorFlow(
 			return nil, fmt.Errorf("failed to run depgraph flow: %w", err)
 		}
 
-		allWfData = append(allWfData, wfData...)
 		projects = append(projects, monitoredProjects(inputDir, wfData)...)
 	}
 
-	if cfg.GetBool(outputworkflow.OutputConfigKeyJSON) || cfg.GetString(outputworkflow.OutputConfigKeyJSONFile) != "" {
-		return handleDflyOutput(ctx, allWfData)
+	render := monitorOutputData
+	if cfg.GetBool(outputworkflow.OutputConfigKeyJSON) {
+		render = monitorJSONData
 	}
 
-	outputData, err := monitorOutputData(ctx, projects)
+	outputData, err := render(ctx, projects)
 	if err != nil {
 		return nil, err
 	}
 	return []workflow.Data{outputData}, nil
-}
-
-func handleDflyOutput(ctx context.Context, outputData []workflow.Data) ([]workflow.Data, error) {
-	ictx := cmdctx.Ictx(ctx)
-	progressBar := cmdctx.ProgressBar(ctx)
-
-	//nolint:errcheck // We don't need to fail the command due to UI errors.
-	progressBar.Clear()
-
-	//nolint:errcheck // Best-effort user notification.
-	ictx.GetUserInterface().Output("Monitoring...\n")
-
-	return outputData, nil
 }

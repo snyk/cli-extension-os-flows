@@ -224,6 +224,120 @@ func Test_RunDflyMonitorFlow_WhenTestFails_ThenReturnsNoDataThatSetsAFailingExit
 	}
 }
 
+func Test_RunDflyMonitorFlow_WithJSON_PrintsLegacyMonitorJSONPerTestComponent(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	ctx, orgID := setupDflyJSONTestFixture(t, ctrl)
+	inputDir := t.TempDir()
+	frontendName, backendName := "frontend-project", "backend-project"
+	frontendURL := "https://app.snyk.io/org/some-org/project/" + uuid.NewString() + "/history/" + uuid.NewString()
+	backendURL := "https://app.snyk.io/org/some-org/project/" + uuid.NewString() + "/history/" + uuid.NewString()
+	mockTestClient := setupMockTestClientWithComponents(ctrl, testapi.Pass, []testapi.TestComponent{
+		{Key: "gomodules:go.mod", ProjectName: &backendName, SnapshotUrl: &backendURL, ScanType: testapi.FindingTypeSca},
+		{Key: "npm:frontend", ProjectName: &frontendName, SnapshotUrl: &frontendURL, ScanType: testapi.FindingTypeSca},
+	})
+	fdr := common.NewFakeDepgraphResolver([]common.DepgraphWithIdentity{
+		newDepgraphWithIdentity(common.Identity{Type: "npm", Name: "frontend"}),
+		newDepgraphWithIdentity(common.Identity{Type: "gomodules", Name: "backend", TargetFile: "go.mod"}),
+	}, nil)
+
+	wfData, err := osmonitor.RunDflyMonitorFlow(
+		ctx, []string{inputDir}, orgID,
+		common.FlowClients{FileUploadClient: fileupload.NewFakeClient(), TestClient: mockTestClient},
+		fdr,
+	)
+	require.NoError(t, err)
+
+	require.Len(t, wfData, 1)
+	assert.Equal(t, "application/json", wfData[0].GetContentType())
+	assert.Equal(t, `[
+  {
+    "ok": true,
+    "org": "some-org",
+    "id": "",
+    "isMonitored": true,
+    "uri": "`+backendURL+`",
+    "path": `+jsonString(t, inputDir)+`,
+    "manageUrl": "https://api.snyk.io/org/some-org/manage",
+    "packageManager": "gomodules",
+    "projectName": "backend-project"
+  },
+  {
+    "ok": true,
+    "org": "some-org",
+    "id": "",
+    "isMonitored": true,
+    "uri": "`+frontendURL+`",
+    "path": `+jsonString(t, inputDir)+`,
+    "manageUrl": "https://api.snyk.io/org/some-org/manage",
+    "packageManager": "npm",
+    "projectName": "frontend-project"
+  }
+]`, string(wfData[0].GetPayload().([]byte)))
+}
+
+func Test_RunDflyMonitorFlow_WithJSON_WhenOneComponentHasNoNameOrSnapshotURL_ThenPrintsOneObjectWithEmptyValues(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	ctx, orgID := setupDflyJSONTestFixture(t, ctrl)
+	inputDir := t.TempDir()
+	projectID := uuid.New()
+	mockTestClient := setupMockTestClientWithComponents(ctrl, testapi.Pass, []testapi.TestComponent{
+		{Key: "npm:frontend", ProjectId: &projectID, ScanType: testapi.FindingTypeSca},
+	})
+	fdr := common.NewFakeDepgraphResolver([]common.DepgraphWithIdentity{
+		newDepgraphWithIdentity(common.Identity{Type: "npm", Name: "frontend"}),
+	}, nil)
+
+	wfData, err := osmonitor.RunDflyMonitorFlow(
+		ctx, []string{inputDir}, orgID,
+		common.FlowClients{FileUploadClient: fileupload.NewFakeClient(), TestClient: mockTestClient},
+		fdr,
+	)
+	require.NoError(t, err)
+
+	require.Len(t, wfData, 1)
+	assert.Equal(t, `{
+  "ok": true,
+  "org": "some-org",
+  "id": "",
+  "isMonitored": true,
+  "uri": "",
+  "path": `+jsonString(t, inputDir)+`,
+  "manageUrl": "https://api.snyk.io/org/some-org/manage",
+  "packageManager": "npm",
+  "projectName": ""
+}`, string(wfData[0].GetPayload().([]byte)))
+}
+
+func Test_RunDflyMonitorFlow_WithJSON_WhenTestFails_ThenReturnsNoDataThatSetsAFailingExitCode(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	ctx, orgID := setupDflyJSONTestFixture(t, ctrl)
+	projectID := uuid.New()
+	mockTestClient := setupMockTestClientWithComponents(ctrl, testapi.Fail, []testapi.TestComponent{
+		{Key: "npm:frontend", ProjectId: &projectID, ScanType: testapi.FindingTypeSca},
+	})
+	fdr := common.NewFakeDepgraphResolver([]common.DepgraphWithIdentity{
+		newDepgraphWithIdentity(common.Identity{Type: "npm", Name: "frontend"}),
+	}, nil)
+
+	wfData, err := osmonitor.RunDflyMonitorFlow(
+		ctx, []string{t.TempDir()}, orgID,
+		common.FlowClients{FileUploadClient: fileupload.NewFakeClient(), TestClient: mockTestClient},
+		fdr,
+	)
+	require.NoError(t, err)
+
+	for _, d := range wfData {
+		assert.Empty(t, ufm.GetTestResultsFromWorkflowData(d), "test results decide the exit code")
+		assert.NotEqual(t, content_type.TEST_SUMMARY, d.GetContentType(), "a test summary decides the exit code")
+	}
+}
+
 func Test_OSWorkflow_DflyFFEnabled_UsesDflyFlow(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()

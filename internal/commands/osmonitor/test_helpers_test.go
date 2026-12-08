@@ -2,6 +2,7 @@ package osmonitor_test
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 	"github.com/snyk/cli-extension-os-flows/internal/common"
 	"github.com/snyk/cli-extension-os-flows/internal/errors"
 	"github.com/snyk/cli-extension-os-flows/internal/instrumentation"
+	"github.com/snyk/cli-extension-os-flows/internal/outputworkflow"
 )
 
 var (
@@ -232,6 +234,22 @@ func setupDflyTestFixture(t *testing.T, ctrl *gomock.Controller) (ctx context.Co
 	ctx = cmdctx.WithInstrumentation(ctx, noopInst)
 
 	return ctx, orgID, cfg
+}
+
+func setupDflyJSONTestFixture(t *testing.T, ctrl *gomock.Controller) (ctx context.Context, orgID uuid.UUID) {
+	t.Helper()
+	ctx, orgID, cfg := setupDflyTestFixture(t, ctrl)
+	cfg.Set(outputworkflow.OutputConfigKeyJSON, true)
+	cfg.Set(configuration.ORGANIZATION_SLUG, "some-org")
+	cfg.Set(configuration.API_URL, "https://api.snyk.io")
+	return ctx, orgID
+}
+
+func jsonString(t *testing.T, s string) string {
+	t.Helper()
+	encoded, err := json.Marshal(s)
+	require.NoError(t, err)
+	return string(encoded)
 }
 
 func setupCapturingTestClient(ctrl *gomock.Controller) (client *gafclientmocks.MockTestClient, getConfig func() *testapi.TestConfiguration) {
