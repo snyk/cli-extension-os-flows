@@ -5,8 +5,7 @@ import (
 	"encoding/json"
 	stderrors "errors"
 	"fmt"
-	"path/filepath"
-	"strings"
+	"io"
 
 	snyk_cli_errors "github.com/snyk/error-catalog-golang-public/cli"
 	"github.com/snyk/error-catalog-golang-public/snyk_errors"
@@ -191,18 +190,18 @@ func getDepgraphsFromOrchestrator(ictx workflow.InvocationContext, inputDir stri
 
 	allProjects := config.GetBool(flags.FlagAllProjects)
 
-	return aggregateResults(ictx, results, inputDir, target, allProjects)
+	return aggregateResults(partialFailureWarnings(config), results, inputDir, target, allProjects)
 }
 
 func aggregateResults(
-	ictx workflow.InvocationContext,
+	warnings io.Writer,
 	results <-chan ecosystems.SCAResult,
 	inputDir string,
 	target []byte,
 	allProjects bool,
 ) ([]RawDepGraphWithMeta, error) {
 	rawDepGraphs := make([]RawDepGraphWithMeta, 0)
-	var failedErrors []error
+	var failed []FailedProjectError
 	var deadlineErr error
 	for result := range results {
 		if deadlineErr == nil && isTimeoutError(result.Error) {
@@ -214,7 +213,7 @@ func aggregateResults(
 			// (e.g. missing tooling for Python) should not abort the entire
 			// scan. Accumulate failures and only error if all projects fail,
 			// matching the legacy TS CLI behavior.
-			failedErrors = append(failedErrors, formatFailedProjectError(inputDir, &result))
+			failed = append(failed, newFailedProjectError(inputDir, &result))
 			continue
 		}
 
@@ -229,28 +228,11 @@ func aggregateResults(
 		return nil, snyk_cli_errors.NewCommandTimeoutError("", snyk_errors.WithCause(deadlineErr))
 	}
 
-	total := len(rawDepGraphs) + len(failedErrors)
-
-	if len(failedErrors) > 0 {
-		msgs := make([]string, 0, len(failedErrors))
-		for _, e := range failedErrors {
-			msgs = append(msgs, e.Error())
-		}
-		failureSummary := strings.Join(msgs, "\n\n")
-
+	if len(failed) > 0 {
 		if len(rawDepGraphs) == 0 {
-			// All projects failed.
-			return nil, fmt.Errorf("failed to get dependencies for all %d potential projects.\n\n%s",
-				total, failureSummary)
+			return nil, newAllProjectsFailedError(failed)
 		}
-
-		// Partial failure: some projects resolved, some did not.
-		// Use the UI layer so the message is always visible, matching the
-		// legacy TS CLI which prints these warnings unconditionally.
-		//nolint:errcheck // Best-effort warning output.
-		ictx.GetUserInterface().OutputError(
-			fmt.Errorf("\n%s\n✗ %d/%d potential projects failed to get dependencies",
-				failureSummary, len(failedErrors), total))
+		warnPartialFailure(warnings, failed, len(rawDepGraphs)+len(failed))
 	}
 
 	if len(rawDepGraphs) == 0 {
@@ -272,18 +254,6 @@ func isTimeoutError(err error) bool {
 	return stderrors.Is(err, context.DeadlineExceeded)
 }
 
-func formatFailedProjectError(inputDir string, result *ecosystems.SCAResult) error {
-	targetFile := ""
-	if result.ResolverMetadata != nil && result.ResolverMetadata.NormalisedTargetFile != "" {
-		targetFile = filepath.Join(inputDir, result.ResolverMetadata.NormalisedTargetFile)
-	}
-	errMsg := extractErrorDetail(result.Error)
-	if targetFile == "" {
-		return fmt.Errorf("%s", errMsg)
-	}
-	return fmt.Errorf("%s:\n  %s", targetFile, errMsg)
-}
-
 func resolveTarget(inputDir, remoteRepoURL string, logger *zerolog.Logger) []byte {
 	scmInfo := ResolveScmInfo(inputDir, remoteRepoURL, logger)
 	if scmInfo == nil {
@@ -294,17 +264,6 @@ func resolveTarget(inputDir, remoteRepoURL string, logger *zerolog.Logger) []byt
 		logger.Warn().Err(err).Msg("Failed to marshal SCM info, proceeding without SCM context")
 	}
 	return target
-}
-
-// extractErrorDetail returns the most user-readable message from an error.
-// For snyk_errors.Error the Detail field contains the full explanation;
-// Error() only returns the Title (e.g. "Unspecified Error").
-func extractErrorDetail(err error) string {
-	var snykErr snyk_errors.Error
-	if stderrors.As(err, &snykErr) && snykErr.Detail != "" {
-		return snykErr.Detail
-	}
-	return err.Error()
 }
 
 func mapToRawDepGraphWithMeta(result *ecosystems.SCAResult, target []byte) (*RawDepGraphWithMeta, error) {

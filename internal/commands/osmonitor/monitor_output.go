@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"strings"
 
+	snyk_cli_errors "github.com/snyk/error-catalog-golang-public/cli"
+	"github.com/snyk/error-catalog-golang-public/snyk_errors"
 	"github.com/snyk/go-application-framework/pkg/apiclients/testapi"
 	"github.com/snyk/go-application-framework/pkg/configuration"
 	"github.com/snyk/go-application-framework/pkg/utils/ufm"
@@ -14,15 +16,32 @@ import (
 
 	"github.com/snyk/cli-extension-os-flows/internal/commands/cmdctx"
 	"github.com/snyk/cli-extension-os-flows/internal/commands/ostest"
+	"github.com/snyk/cli-extension-os-flows/internal/common"
+	"github.com/snyk/cli-extension-os-flows/internal/outputworkflow"
 	"github.com/snyk/cli-extension-os-flows/internal/presenters"
 	"github.com/snyk/cli-extension-os-flows/internal/util"
 )
+
+const errorHasBeenDisplayedMetaKey = "hasBeenDisplayed"
 
 type monitoredProject struct {
 	path           string
 	name           string
 	snapshotURL    string
 	packageManager string
+	err            error
+}
+
+func (p *monitoredProject) failed() bool {
+	return p.err != nil
+}
+
+func unmonitoredProjects(failed []common.FailedProjectError) []monitoredProject {
+	projects := make([]monitoredProject, 0, len(failed))
+	for _, f := range failed {
+		projects = append(projects, monitoredProject{path: f.TargetFile, err: f.Err})
+	}
+	return projects
 }
 
 func monitoredProjects(inputDir string, wfData []workflow.Data) []monitoredProject {
@@ -61,6 +80,24 @@ func packageManagerFromKey(key string) string {
 }
 
 func monitorOutputData(ctx context.Context, projects []monitoredProject) (workflow.Data, error) {
+	output, err := renderMonitorOutput(ctx, projects)
+	if err != nil {
+		return nil, err
+	}
+	return ostest.NewWorkflowData("text/plain", output), nil
+}
+
+func newMonitorFailedError(ctx context.Context, projects []monitoredProject) error {
+	output, err := renderMonitorOutput(ctx, projects)
+	if err != nil {
+		return err
+	}
+	failure := snyk_cli_errors.NewGeneralCLIFailureError(string(output))
+	failure.Description = ""
+	return failure
+}
+
+func renderMonitorOutput(ctx context.Context, projects []monitoredProject) ([]byte, error) {
 	progressBar := cmdctx.ProgressBar(ctx)
 
 	//nolint:errcheck // We don't need to fail the command due to UI errors.
@@ -70,11 +107,29 @@ func monitorOutputData(ctx context.Context, projects []monitoredProject) (workfl
 	if err := presenters.RenderMonitorOutput(&out, presentedProjects(projects)); err != nil {
 		return nil, fmt.Errorf("failed to render monitor output: %w", err)
 	}
-
-	return ostest.NewWorkflowData("text/plain", out.Bytes()), nil
+	return out.Bytes(), nil
 }
 
 func monitorJSONData(ctx context.Context, projects []monitoredProject) (workflow.Data, error) {
+	output, err := renderMonitorJSON(ctx, projects)
+	if err != nil {
+		return nil, err
+	}
+	return ostest.NewWorkflowData(ostest.ApplicationJSONContentType, output), nil
+}
+
+func newMonitorFailedJSONError(ctx context.Context, projects []monitoredProject) error {
+	output, err := renderMonitorJSON(ctx, projects)
+	if err != nil {
+		return err
+	}
+	if _, err := outputworkflow.NewOutputDestination().Println(string(output)); err != nil {
+		return fmt.Errorf("failed to print monitor JSON: %w", err)
+	}
+	return snyk_cli_errors.NewGeneralCLIFailureError(string(output), snyk_errors.WithMeta(errorHasBeenDisplayedMetaKey, true))
+}
+
+func renderMonitorJSON(ctx context.Context, projects []monitoredProject) ([]byte, error) {
 	if progressBar := cmdctx.ProgressBar(ctx); progressBar != nil {
 		//nolint:errcheck // We don't need to fail the command due to UI errors.
 		progressBar.Clear()
@@ -87,8 +142,7 @@ func monitorJSONData(ctx context.Context, projects []monitoredProject) (workflow
 	if err := presenters.RenderMonitorJSON(&out, org, manageURL(cfg.GetString(configuration.API_URL), org), presentedProjects(projects)); err != nil {
 		return nil, fmt.Errorf("failed to render monitor JSON: %w", err)
 	}
-
-	return ostest.NewWorkflowData(ostest.ApplicationJSONContentType, bytes.TrimRight(out.Bytes(), "\n")), nil
+	return bytes.TrimRight(out.Bytes(), "\n"), nil
 }
 
 func manageURL(apiURL, orgSlug string) string {
@@ -107,6 +161,10 @@ func manageURL(apiURL, orgSlug string) string {
 func presentedProjects(projects []monitoredProject) []presenters.MonitoredProject {
 	presented := make([]presenters.MonitoredProject, 0, len(projects))
 	for _, project := range projects {
+		if project.failed() {
+			presented = append(presented, presenters.MonitoredProject{Path: project.path, Failure: common.ExtractErrorDetail(project.err)})
+			continue
+		}
 		presented = append(presented, presenters.MonitoredProject{
 			Path:           project.path,
 			Name:           project.name,

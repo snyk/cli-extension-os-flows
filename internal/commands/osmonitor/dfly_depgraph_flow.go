@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 	"github.com/snyk/error-catalog-golang-public/snyk_errors"
@@ -28,6 +29,7 @@ func RunDflyMonitorFlow(
 ) ([]workflow.Data, error) {
 	cfg := cmdctx.Config(ctx)
 	cfg.Set(flags.FlagMonitor, true)
+	jsonOutput := cfg.GetBool(outputworkflow.OutputConfigKeyJSON)
 	var projects []monitoredProject
 
 	for _, inputDir := range inputDirs {
@@ -46,18 +48,35 @@ func RunDflyMonitorFlow(
 			return nil, fmt.Errorf("failed to resolve reachability options: %w", err)
 		}
 
-		_, wfData, err := common.RunDflyDepgraphFlow(
-			ctx, inputDir, dgResolver, clients, orgUUID, localPolicy, reachOpts, ostest.RunTestWithResources,
+		depGraphs, failed, err := common.ResolveDflyDepgraphs(ctx, inputDir, dgResolver)
+		if err != nil && !jsonOutput && !errors.Is(err, context.DeadlineExceeded) {
+			projects = append(projects, monitoredProject{path: inputDir, err: err})
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("failed to run depgraph flow: failed to extract dependency graphs: %w", err)
+		}
+
+		_, wfData, err := common.RunDflyDepgraphTest(
+			ctx, inputDir, depGraphs, clients, orgUUID, localPolicy, reachOpts, ostest.RunTestWithResources,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to run depgraph flow: %w", err)
 		}
 
+		projects = append(projects, unmonitoredProjects(failed)...)
 		projects = append(projects, monitoredProjects(inputDir, wfData)...)
 	}
 
+	if slices.ContainsFunc(projects, func(p monitoredProject) bool { return p.failed() }) {
+		if jsonOutput {
+			return nil, newMonitorFailedJSONError(ctx, projects)
+		}
+		return nil, newMonitorFailedError(ctx, projects)
+	}
+
 	render := monitorOutputData
-	if cfg.GetBool(outputworkflow.OutputConfigKeyJSON) {
+	if jsonOutput {
 		render = monitorJSONData
 	}
 
