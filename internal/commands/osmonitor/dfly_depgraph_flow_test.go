@@ -358,7 +358,7 @@ func Test_RunDflyMonitorFlow_WhenADirectoryHasNoSupportedFiles_ThenFailsAfterMon
 	assert.Empty(t, catalogErr.Description, "no generic description is shown above the project blocks")
 	assert.Equal(t,
 		"\nMonitoring "+emptyDir+"...\n\n"+
-			noSupportedFilesMessage(emptyDir)+
+			common.NewNoSupportedFilesFoundError(emptyDir).Detail+
 			"\n\n-------------------------------------------------------\n"+
 			"\nMonitoring "+healthyDir+" (frontend-project)...\n\n"+
 			"Explore this snapshot at "+frontendURL+"\n\n"+
@@ -401,12 +401,6 @@ func Test_RunDflyMonitorFlow_WhenAnyDirectoryHasNoSupportedFiles_ThenFailsWithTh
 				"exits 3 when any directory has no supported files")
 		})
 	}
-}
-
-func noSupportedFilesMessage(dir string) string {
-	return "Could not detect supported target files in " + dir + ".\n" +
-		"Please see our documentation for supported languages and target files: " +
-		"https://snyk.co/udVgQ and make sure you are in the right directory."
 }
 
 func Test_RunDflyMonitorFlow_WhenADirectoryFailsToResolve_WithJSONOutput_ThenReturnsItsError(t *testing.T) {

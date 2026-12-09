@@ -236,12 +236,13 @@ func aggregateResults(
 	}
 
 	if len(rawDepGraphs) == 0 {
-		return nil, newNoSupportedFilesFoundError(inputDir)
+		return nil, NewNoSupportedFilesFoundError(inputDir)
 	}
 	return rawDepGraphs, nil
 }
 
-func newNoSupportedFilesFoundError(inputDir string) error {
+// NewNoSupportedFilesFoundError returns the catalog error for a directory with no supported target files.
+func NewNoSupportedFilesFoundError(inputDir string) snyk_errors.Error {
 	return snyk_cli_errors.NewNoSupportedFilesFoundError(fmt.Sprintf(
 		"Could not detect supported target files in %s.\n"+
 			"Please see our documentation for supported languages and target files: "+
