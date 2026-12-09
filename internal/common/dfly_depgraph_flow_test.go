@@ -47,6 +47,7 @@ var (
 	dflyNopLogger      = zerolog.Nop()
 	dflyNopProgressBar = nopProgressBar{}
 	dflyIDRgxp         = regexp.MustCompile(`\s*,?"id"\s*:\s*"[^"]*"?`)
+	dflyComponentKey   = "npm:proj/package.json"
 )
 
 func Test_RunDflyDepgraphFlow_JSON(t *testing.T) {
@@ -60,6 +61,7 @@ func Test_RunDflyDepgraphFlow_JSON(t *testing.T) {
 	fdr := common.NewFakeDepgraphResolver([]common.DepgraphWithIdentity{
 		{
 			Identity: common.Identity{
+				Type:       "npm",
 				TargetFile: "proj/package.json",
 			},
 			DepGraph: &depgraph.DepGraph{
@@ -126,6 +128,7 @@ func Test_RunDflyDepgraphFlow_HumanReadable(t *testing.T) {
 	fdr := common.NewFakeDepgraphResolver([]common.DepgraphWithIdentity{
 		{
 			Identity: common.Identity{
+				Type:       "npm",
 				TargetFile: "proj/package.json",
 			},
 			DepGraph: &depgraph.DepGraph{
@@ -1202,7 +1205,9 @@ func setupDflyTestClient(t *testing.T, ctrl *gomock.Controller) *gafclientmocks.
 	mockTestResult.EXPECT().Get(testapi.TestResultRawSummary).Return(&testapi.FindingSummary{}).AnyTimes()
 	mockTestResult.EXPECT().Get(testapi.TestResultTestFacts).Return(nil).AnyTimes()
 	mockTestResult.EXPECT().Get(testapi.TestResultMetadata).Return(make(map[string]interface{})).AnyTimes()
-	mockTestResult.EXPECT().Get(testapi.TestResultComponents).Return(&[]testapi.TestComponent{}).AnyTimes()
+	mockTestResult.EXPECT().Get(testapi.TestResultComponents).Return(&[]testapi.TestComponent{
+		{Key: dflyComponentKey, ScanType: testapi.FindingTypeSca},
+	}).AnyTimes()
 
 	mockTestHandle := gafclientmocks.NewMockTestHandle(ctrl)
 	mockTestHandle.EXPECT().Wait(gomock.Any()).Return(nil).Times(1)
@@ -1275,6 +1280,7 @@ func dflyAFinding(t *testing.T) testapi.FindingData {
 
 	findingAttrs := testapi.FindingAttributes{
 		CauseOfFailure: false,
+		ComponentKey:   util.Ptr(dflyComponentKey),
 		Description:    "Test vulnerability description",
 		Evidence:       []testapi.Evidence{reachEv, depPathEv},
 		FindingType:    testapi.FindingTypeSca,
