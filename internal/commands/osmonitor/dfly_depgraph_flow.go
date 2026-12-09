@@ -31,6 +31,7 @@ func RunDflyMonitorFlow(
 	cfg := cmdctx.Config(ctx)
 	cfg.Set(flags.FlagMonitor, true)
 	jsonOutput := cfg.GetBool(outputworkflow.OutputConfigKeyJSON)
+	reportFailedDirectories := !jsonOutput || len(inputDirs) > 1
 	var projects []monitoredProject
 
 	for _, inputDir := range inputDirs {
@@ -40,7 +41,7 @@ func RunDflyMonitorFlow(
 		}
 
 		depGraphs, failed, err := common.ResolveDflyDepgraphs(ctx, inputDir, dgResolver)
-		if err != nil && !jsonOutput && !errors.Is(err, context.DeadlineExceeded) {
+		if err != nil && reportFailedDirectories && !errors.Is(err, context.DeadlineExceeded) {
 			projects = append(projects, monitoredProject{path: inputDir, err: err})
 			continue
 		}
@@ -51,7 +52,7 @@ func RunDflyMonitorFlow(
 		_, wfData, err := common.RunDflyDepgraphTest(
 			ctx, inputDir, depGraphs, clients, orgUUID, localPolicy, reachOpts, ostest.RunTestWithResources,
 		)
-		if !jsonOutput && isNoSupportedFilesFoundError(err) {
+		if reportFailedDirectories && isNoSupportedFilesFoundError(err) {
 			projects = append(projects, monitoredProject{path: inputDir, err: err})
 			continue
 		}

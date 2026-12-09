@@ -32,6 +32,7 @@ type monitoredProject struct {
 	snapshotURL    string
 	packageManager string
 	err            error
+	failedManifest bool
 }
 
 func (p *monitoredProject) failed() bool {
@@ -50,7 +51,7 @@ func isNoSupportedFilesFoundError(err error) bool {
 func unmonitoredProjects(failed []common.FailedProjectError) []monitoredProject {
 	projects := make([]monitoredProject, 0, len(failed))
 	for _, f := range failed {
-		projects = append(projects, monitoredProject{path: f.TargetFile, err: f.Err})
+		projects = append(projects, monitoredProject{path: f.TargetFile, err: f.Err, failedManifest: true})
 	}
 	return projects
 }
@@ -103,12 +104,16 @@ func newMonitorFailedError(ctx context.Context, projects []monitoredProject) err
 	if err != nil {
 		return err
 	}
-	failure := snyk_cli_errors.NewGeneralCLIFailureError(string(output))
-	if slices.ContainsFunc(projects, func(p monitoredProject) bool { return p.foundNoSupportedFiles() }) {
-		failure = snyk_cli_errors.NewNoSupportedFilesFoundError(string(output))
-	}
+	failure := monitorFailure(projects, output)
 	failure.Description = ""
 	return failure
+}
+
+func monitorFailure(projects []monitoredProject, output []byte, options ...snyk_errors.Option) snyk_errors.Error {
+	if slices.ContainsFunc(projects, func(p monitoredProject) bool { return p.foundNoSupportedFiles() }) {
+		return snyk_cli_errors.NewNoSupportedFilesFoundError(string(output), options...)
+	}
+	return snyk_cli_errors.NewGeneralCLIFailureError(string(output), options...)
 }
 
 func renderMonitorOutput(ctx context.Context, projects []monitoredProject) ([]byte, error) {
@@ -140,7 +145,7 @@ func newMonitorFailedJSONError(ctx context.Context, projects []monitoredProject)
 	if _, err := outputworkflow.NewOutputDestination().Println(string(output)); err != nil {
 		return fmt.Errorf("failed to print monitor JSON: %w", err)
 	}
-	return snyk_cli_errors.NewGeneralCLIFailureError(string(output), snyk_errors.WithMeta(errorHasBeenDisplayedMetaKey, true))
+	return monitorFailure(projects, output, snyk_errors.WithMeta(errorHasBeenDisplayedMetaKey, true))
 }
 
 func renderMonitorJSON(ctx context.Context, projects []monitoredProject) ([]byte, error) {
@@ -176,7 +181,11 @@ func presentedProjects(projects []monitoredProject) []presenters.MonitoredProjec
 	presented := make([]presenters.MonitoredProject, 0, len(projects))
 	for _, project := range projects {
 		if project.failed() {
-			presented = append(presented, presenters.MonitoredProject{Path: project.path, Failure: common.ExtractErrorDetail(project.err)})
+			presented = append(presented, presenters.MonitoredProject{
+				Path:           project.path,
+				Failure:        common.ExtractErrorDetail(project.err),
+				FailedManifest: project.failedManifest,
+			})
 			continue
 		}
 		presented = append(presented, presenters.MonitoredProject{

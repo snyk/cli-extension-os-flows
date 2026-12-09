@@ -409,7 +409,7 @@ func noSupportedFilesMessage(dir string) string {
 		"https://snyk.co/udVgQ and make sure you are in the right directory."
 }
 
-func Test_RunDflyMonitorFlow_WhenADirectoryFailsToResolve_WithJSONOutput_ThenReturnsItsError(t *testing.T) {
+func Test_RunDflyMonitorFlow_WhenTheOnlyDirectoryFailsToResolve_WithJSONOutput_ThenReturnsItsError(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
@@ -427,6 +427,100 @@ func Test_RunDflyMonitorFlow_WhenADirectoryFailsToResolve_WithJSONOutput_ThenRet
 	require.ErrorAs(t, err, &catalogErr)
 	assert.Equal(t, resolveErr.ErrorCode, catalogErr.ErrorCode, "returns the directory's own error")
 	assert.Equal(t, resolveErr.Detail, catalogErr.Detail)
+}
+
+func Test_RunDflyMonitorFlow_WithJSON_WhenADirectoryCannotBeMonitored_ThenPrintsAnEntryForEveryDirectory(t *testing.T) {
+	for name, tc := range map[string]struct {
+		resolver common.DepgraphResolver
+		failure  func(dir string) string
+	}{
+		"it fails to resolve": {
+			resolver: common.NewFakeDepgraphResolver(nil,
+				snyk_cli_errors.NewGeneralSCAFailureError("Dependency snyk was not found in package-lock.json.")),
+			failure: func(string) string { return "Dependency snyk was not found in package-lock.json." },
+		},
+		"it has no supported files": {
+			resolver: common.NewFakeDepgraphResolver(nil, nil),
+			failure:  noSupportedFilesMessage,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+
+			ctx, orgID := setupDflyJSONTestFixture(t, ctrl)
+			failingDir, healthyDir := t.TempDir(), t.TempDir()
+			frontendName := "frontend-project"
+			frontendURL := "https://app.snyk.io/org/some-org/project/" + uuid.NewString() + "/history/" + uuid.NewString()
+			mockTestClient := setupMockTestClientWithComponents(ctrl, testapi.Pass, []testapi.TestComponent{
+				{Key: "npm:frontend", ProjectName: &frontendName, SnapshotUrl: &frontendURL, ScanType: testapi.FindingTypeSca},
+			})
+			resolver := resolverPerInputDir{
+				failingDir: tc.resolver,
+				healthyDir: common.NewFakeDepgraphResolver(
+					[]common.DepgraphWithIdentity{newDepgraphWithIdentity(common.Identity{Type: "npm", Name: "frontend"})}, nil),
+			}
+
+			var err error
+			stdout := captureStdout(t, func() {
+				_, err = osmonitor.RunDflyMonitorFlow(
+					ctx, []string{failingDir, healthyDir}, orgID,
+					common.FlowClients{FileUploadClient: fileupload.NewFakeClient(), TestClient: mockTestClient},
+					resolver,
+				)
+			})
+
+			var catalogErr snyk_errors.Error
+			require.ErrorAs(t, err, &catalogErr)
+			assert.Equal(t, true, catalogErr.Meta["hasBeenDisplayed"], "the CLI must not print the error after the JSON")
+			assert.Equal(t, `[
+  {
+    "ok": false,
+    "error": `+jsonString(t, tc.failure(failingDir))+`,
+    "path": `+jsonString(t, failingDir)+`
+  },
+  {
+    "ok": true,
+    "org": "some-org",
+    "id": "",
+    "isMonitored": true,
+    "uri": "`+frontendURL+`",
+    "path": `+jsonString(t, healthyDir)+`,
+    "manageUrl": "https://api.snyk.io/org/some-org/manage",
+    "packageManager": "npm",
+    "projectName": "frontend-project"
+  }
+]
+`, stdout)
+		})
+	}
+}
+
+func Test_RunDflyMonitorFlow_WithJSON_WhenAnyDirectoryHasNoSupportedFiles_ThenFailsWithTheNoSupportedFilesCode(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	ctx, orgID := setupDflyJSONTestFixture(t, ctrl)
+	brokenDir, emptyDir := t.TempDir(), t.TempDir()
+	resolver := resolverPerInputDir{
+		brokenDir: common.NewFakeDepgraphResolver(nil,
+			snyk_cli_errors.NewGeneralSCAFailureError("Dependency snyk was not found in package-lock.json.")),
+		emptyDir: common.NewFakeDepgraphResolver(nil, nil),
+	}
+
+	var err error
+	captureStdout(t, func() {
+		_, err = osmonitor.RunDflyMonitorFlow(
+			ctx, []string{brokenDir, emptyDir}, orgID,
+			common.FlowClients{FileUploadClient: fileupload.NewFakeClient(), TestClient: gafclientmocks.NewMockTestClient(ctrl)},
+			resolver,
+		)
+	})
+
+	var catalogErr snyk_errors.Error
+	require.ErrorAs(t, err, &catalogErr)
+	assert.Equal(t, snyk_cli_errors.NewNoSupportedFilesFoundError("").ErrorCode, catalogErr.ErrorCode,
+		"exits 3 when any directory has no supported files, even after one that failed to resolve")
 }
 
 func Test_RunDflyMonitorFlow_WhenResolutionTimesOut_ThenReturnsTheTimeoutError(t *testing.T) {
