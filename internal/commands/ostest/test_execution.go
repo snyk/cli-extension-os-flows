@@ -2,6 +2,7 @@
 package ostest
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	std_errors "errors"
@@ -18,6 +19,7 @@ import (
 	"github.com/snyk/go-application-framework/pkg/workflow"
 
 	"github.com/snyk/cli-extension-os-flows/internal/commands/cmdctx"
+	"github.com/snyk/cli-extension-os-flows/internal/common"
 	"github.com/snyk/cli-extension-os-flows/internal/legacy/definitions"
 	"github.com/snyk/cli-extension-os-flows/internal/legacy/transform"
 	"github.com/snyk/cli-extension-os-flows/internal/outputworkflow"
@@ -116,6 +118,28 @@ func RunTestWithResourcesByComponent(
 	}, true)
 }
 
+// RunTestWithResourcesByProject executes the test flow with the provided test resources and
+// reports one result per project in depGraphs.
+func RunTestWithResourcesByProject(
+	ctx context.Context,
+	targetDir string,
+	testClient testapi.TestClient,
+	resources []testapi.TestResourceCreateItem,
+	depGraphs []common.DepgraphWithIdentity,
+	orgID string,
+	testConfig *testapi.TestConfiguration,
+) ([]definitions.LegacyVulnerabilityResponse, []workflow.Data, error) {
+	identity := depGraphs[0].Identity
+	startParams := testapi.NewStartTestParamsFromResources(orgID, &resources, testConfig)
+	return runTestInternal(ctx, targetDir, testClient, startParams, &testTarget{
+		projectName:       identity.Name,
+		targetFile:        identity.TargetFile,
+		displayTargetFile: identity.TargetFile,
+		policyDir:         targetDir,
+		projects:          projectsByComponentKey(depGraphs),
+	}, true)
+}
+
 type testTarget struct {
 	findings          []testapi.FindingData
 	projectID         *string
@@ -125,6 +149,7 @@ type testTarget struct {
 	targetFile        string
 	displayTargetFile string
 	policyDir         string
+	projects          map[string]common.DepgraphWithIdentity
 }
 
 func runSingleTest(
@@ -216,7 +241,15 @@ func componentTargets(split []ComponentFindings, base *testTarget) []testTarget 
 		target := *base
 		target.findings = component.Findings
 
-		if component.Key != "" {
+		project, isProject := base.projects[component.Key]
+		switch {
+		case isProject:
+			target.projectName = project.Identity.Name
+			target.packageManager = project.DepGraph.PkgManager.Name
+			target.targetFile = project.Identity.TargetFile
+			target.displayTargetFile = cmp.Or(project.ManifestPath, project.Identity.TargetFile)
+			target.policyDir = common.ProjectPolicyDir(base.policyDir, target.displayTargetFile)
+		case component.Key != "":
 			target.projectName = component.Key
 			target.displayTargetFile = component.Key
 		}
@@ -227,7 +260,9 @@ func componentTargets(split []ComponentFindings, base *testTarget) []testTarget 
 			target.projectID = nil
 		}
 
-		if len(split) > 1 {
+		if isProject {
+			target.depCount = max(0, len(project.DepGraph.Pkgs)-1)
+		} else if len(split) > 1 {
 			target.depCount = 0
 		}
 

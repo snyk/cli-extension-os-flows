@@ -1,8 +1,12 @@
 package ostest
 
 import (
+	"cmp"
+
 	"github.com/google/uuid"
 	"github.com/snyk/go-application-framework/pkg/apiclients/testapi"
+
+	"github.com/snyk/cli-extension-os-flows/internal/common"
 )
 
 // ComponentFindings holds the findings belonging to a single component of a test.
@@ -87,6 +91,22 @@ func testResultComponents(result testapi.TestResult) []testapi.TestComponent {
 		return nil
 	}
 	return *components
+}
+
+func projectsByComponentKey(depGraphs []common.DepgraphWithIdentity) map[string]common.DepgraphWithIdentity {
+	projects := make(map[string]common.DepgraphWithIdentity, len(depGraphs))
+	for _, dg := range depGraphs {
+		projects[projectComponentKey(dg.Identity)] = dg
+	}
+	return projects
+}
+
+func projectComponentKey(identity common.Identity) string {
+	key := identity.Type + ":" + cmp.Or(identity.TargetFile, identity.Name)
+	if identity.TargetRuntime != nil && *identity.TargetRuntime != "" {
+		key += ":" + *identity.TargetRuntime
+	}
+	return key
 }
 
 func componentKeys(split []ComponentFindings) []string {

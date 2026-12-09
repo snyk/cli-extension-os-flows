@@ -62,3 +62,15 @@ type RunTestWithResourcesByComponentFunc func(
 	orgID string,
 	testConfig *testapi.TestConfiguration,
 ) ([]definitions.LegacyVulnerabilityResponse, []workflow.Data, error)
+
+// RunTestWithResourcesByProjectFunc executes a test using uploaded resources and
+// reports one result per project, described by the depGraphs that were uploaded.
+type RunTestWithResourcesByProjectFunc func(
+	ctx context.Context,
+	targetDir string,
+	testClient testapi.TestClient,
+	resources []testapi.TestResourceCreateItem,
+	depGraphs []DepgraphWithIdentity,
+	orgID string,
+	testConfig *testapi.TestConfiguration,
+) ([]definitions.LegacyVulnerabilityResponse, []workflow.Data, error)

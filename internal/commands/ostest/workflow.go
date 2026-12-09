@@ -145,7 +145,7 @@ func executeFlow(
 		return findings, data, nil
 	case DflyDepgraphFlow:
 		dgResolver := common.NewDepgraphResolver()
-		findings, data, err := common.RunDflyDepgraphFlow(ctx, inputDir, dgResolver, clients, orgUUID, localPolicy, reachOpts, RunTestWithResources)
+		findings, data, err := common.RunDflyDepgraphFlow(ctx, inputDir, dgResolver, clients, orgUUID, localPolicy, reachOpts, RunTestWithResourcesByProject)
 		if err != nil {
 			return nil, nil, fmt.Errorf("failed to run depgraph flow: %w", err)
 		}
