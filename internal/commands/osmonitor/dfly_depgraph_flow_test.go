@@ -330,7 +330,7 @@ func Test_RunDflyMonitorFlow_WhenADirectoryFailsToResolve_ThenFailsAfterMonitori
 	)
 }
 
-func Test_RunDflyMonitorFlow_WhenADirectoryHasNoSupportedFiles_ThenFailsWithLegacysOutputAfterMonitoringTheNext(t *testing.T) {
+func Test_RunDflyMonitorFlow_WhenADirectoryHasNoSupportedFiles_ThenFailsAfterMonitoringTheNext(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
@@ -355,7 +355,7 @@ func Test_RunDflyMonitorFlow_WhenADirectoryHasNoSupportedFiles_ThenFailsWithLega
 
 	var catalogErr snyk_errors.Error
 	require.ErrorAs(t, err, &catalogErr)
-	assert.Empty(t, catalogErr.Description, "legacy's error carries no description")
+	assert.Empty(t, catalogErr.Description, "no generic description is shown above the project blocks")
 	assert.Equal(t,
 		"\nMonitoring "+emptyDir+"...\n\n"+
 			noSupportedFilesMessage(emptyDir)+
@@ -398,7 +398,7 @@ func Test_RunDflyMonitorFlow_WhenAnyDirectoryHasNoSupportedFiles_ThenFailsWithTh
 			var catalogErr snyk_errors.Error
 			require.ErrorAs(t, err, &catalogErr)
 			assert.Equal(t, snyk_cli_errors.NewNoSupportedFilesFoundError("").ErrorCode, catalogErr.ErrorCode,
-				"legacy exits 3 when any directory has no supported files")
+				"exits 3 when any directory has no supported files")
 		})
 	}
 }
