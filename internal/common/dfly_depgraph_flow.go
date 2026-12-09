@@ -67,7 +67,7 @@ func RunDflyDepgraphFlow(
 		warnPartialFailure(partialFailureWarnings(cfg), failed, len(depGraphs)+len(failed))
 	}
 
-	return RunDflyDepgraphTest(ctx, inputDir, depGraphs, clients, orgUUID, localPolicy, reachabilityOpts, runTest)
+	return runDflyDepgraphTestByProject(ctx, inputDir, depGraphs, clients, orgUUID, localPolicy, reachabilityOpts, runTest)
 }
 
 // ResolveDflyDepgraphs resolves the dependency graphs in inputDir, along with the manifests it could not resolve.
@@ -93,11 +93,70 @@ func RunDflyDepgraphTest(
 	orgUUID uuid.UUID,
 	localPolicy *testapi.LocalPolicy,
 	reachabilityOpts *ReachabilityOpts,
+	runTest RunMonitorTestWithResourcesFunc,
+) ([]definitions.LegacyVulnerabilityResponse, []workflow.Data, error) {
+	inst := cmdctx.Instrumentation(ctx)
+
+	resources, testConfig, err := prepareDflyTest(ctx, inputDir, depGraphs, clients, orgUUID, localPolicy, reachabilityOpts)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	osAnalysisStart := time.Now()
+	legacyVuln, wfData, err := runTest(
+		ctx, inputDir, clients.TestClient, resources,
+		"", "", 0, "", "", orgUUID.String(), testConfig,
+	)
+	if inst != nil {
+		inst.RecordOSAnalysisTime(time.Since(osAnalysisStart).Milliseconds())
+	}
+
+	var legacyVulnRes []definitions.LegacyVulnerabilityResponse
+	if legacyVuln != nil {
+		legacyVulnRes = []definitions.LegacyVulnerabilityResponse{*legacyVuln}
+	}
+
+	return legacyVulnRes, wfData, err
+}
+
+func runDflyDepgraphTestByProject(
+	ctx context.Context,
+	inputDir string,
+	depGraphs []DepgraphWithIdentity,
+	clients FlowClients,
+	orgUUID uuid.UUID,
+	localPolicy *testapi.LocalPolicy,
+	reachabilityOpts *ReachabilityOpts,
 	runTest RunTestWithResourcesFunc,
 ) ([]definitions.LegacyVulnerabilityResponse, []workflow.Data, error) {
+	inst := cmdctx.Instrumentation(ctx)
+
+	projects := ProjectDetailsOf(depGraphs)
+	resources, testConfig, err := prepareDflyTest(ctx, inputDir, depGraphs, clients, orgUUID, localPolicy, reachabilityOpts)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	osAnalysisStart := time.Now()
+	legacyVulns, wfData, err := runTest(ctx, inputDir, clients.TestClient, resources, projects, orgUUID.String(), testConfig)
+	if inst != nil {
+		inst.RecordOSAnalysisTime(time.Since(osAnalysisStart).Milliseconds())
+	}
+
+	return legacyVulns, wfData, err
+}
+
+func prepareDflyTest(
+	ctx context.Context,
+	inputDir string,
+	depGraphs []DepgraphWithIdentity,
+	clients FlowClients,
+	orgUUID uuid.UUID,
+	localPolicy *testapi.LocalPolicy,
+	reachabilityOpts *ReachabilityOpts,
+) ([]testapi.TestResourceCreateItem, *testapi.TestConfiguration, error) {
 	cfg := cmdctx.Config(ctx)
 	logger := cmdctx.Logger(ctx)
-	inst := cmdctx.Instrumentation(ctx)
 
 	if len(depGraphs) == 0 {
 		return nil, nil, NewNoSupportedFilesFoundError(inputDir)
@@ -150,26 +209,7 @@ func RunDflyDepgraphTest(
 		resources = append(resources, *uploadResult.resource)
 	}
 
-	testConfig := BuildTestConfig(cfg, localPolicy, uploadResult.sourceCodeUploaded)
-
-	projectName := depGraphs[0].Identity.Name
-	targetFile := depGraphs[0].Identity.TargetFile
-
-	osAnalysisStart := time.Now()
-	legacyVuln, wfData, err := runTest(
-		ctx, inputDir, clients.TestClient, resources,
-		projectName, "", 0, targetFile, targetFile, orgUUID.String(), testConfig,
-	)
-	if inst != nil {
-		inst.RecordOSAnalysisTime(time.Since(osAnalysisStart).Milliseconds())
-	}
-
-	var legacyVulnRes []definitions.LegacyVulnerabilityResponse
-	if legacyVuln != nil {
-		legacyVulnRes = []definitions.LegacyVulnerabilityResponse{*legacyVuln}
-	}
-
-	return legacyVulnRes, wfData, err
+	return resources, BuildTestConfig(cfg, localPolicy, uploadResult.sourceCodeUploaded), nil
 }
 
 // BuildTestConfig creates a TestConfiguration from CLI flags and a local policy.

@@ -106,6 +106,7 @@
  },
  "ok": false,
  "org": "test-org-slug",
+ "packageManager": "npm",
  "path": ".",
  "policy": "",
  "projectId": "5c520c95-a964-4de0-9284-02a16f9f88d5",
@@ -220,6 +221,7 @@
  {
   "attributes": {
    "cause_of_failure": false,
+   "component_key": "npm:proj/package.json",
    "description": "Test vulnerability description",
    "evidence": [
     {
@@ -329,7 +331,7 @@
 {
  "dependencyCount": 0,
  "displayTargetFile": "proj/package.json",
- "packageManager": "",
+ "packageManager": "npm",
  "projectName": "",
  "summary": {
   "artifacts": 0,

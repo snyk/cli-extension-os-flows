@@ -423,8 +423,8 @@ func Test_RunTest_ErrorsWhenFindingsIncomplete(t *testing.T) {
 	require.Error(t, err)
 }
 
-// Test_RunTestWithResources_ErrorsWhenFindingsError verifies an error is returned when the Test passes but the Findings returns an error.
-func Test_RunTestWithResources_ErrorsWhenFindingsError(t *testing.T) {
+// Test_RunMonitorTestWithResources_ErrorsWhenFindingsError verifies an error is returned when the Test passes but the Findings returns an error.
+func Test_RunMonitorTestWithResources_ErrorsWhenFindingsError(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
@@ -450,12 +450,12 @@ func Test_RunTestWithResources_ErrorsWhenFindingsError(t *testing.T) {
 
 	resources := []testapi.TestResourceCreateItem{}
 
-	_, _, err := ostest.RunTestWithResources(ctx, ".", mockTestClient, resources, "", "", 0, "", "", "org", nil)
+	_, _, err := ostest.RunMonitorTestWithResources(ctx, ".", mockTestClient, resources, "", "", 0, "", "", "org", nil)
 	require.Error(t, err)
 }
 
-// Test_RunTestWithResources_ErrorsWhenFindingsIncomplete verifies an error is returned when the Test passes but the Findings returns incomplete.
-func Test_RunTestWithResources_ErrorsWhenFindingsIncomplete(t *testing.T) {
+// Test_RunMonitorTestWithResources_ErrorsWhenFindingsIncomplete verifies an error is returned when the Test passes but the Findings returns incomplete.
+func Test_RunMonitorTestWithResources_ErrorsWhenFindingsIncomplete(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
@@ -478,6 +478,6 @@ func Test_RunTestWithResources_ErrorsWhenFindingsIncomplete(t *testing.T) {
 
 	resources := []testapi.TestResourceCreateItem{}
 
-	_, _, err := ostest.RunTestWithResources(ctx, ".", mockTestClient, resources, "", "", 0, "", "", "org", nil)
+	_, _, err := ostest.RunMonitorTestWithResources(ctx, ".", mockTestClient, resources, "", "", 0, "", "", "org", nil)
 	require.Error(t, err)
 }
