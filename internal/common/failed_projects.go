@@ -36,6 +36,9 @@ func newFailedProjectError(inputDir string, result *ecosystems.SCAResult) Failed
 	targetFile := ""
 	if result.ResolverMetadata != nil && result.ResolverMetadata.NormalisedTargetFile != "" {
 		targetFile = filepath.Join(inputDir, result.ResolverMetadata.NormalisedTargetFile)
+		if absTargetFile, err := filepath.Abs(targetFile); err == nil {
+			targetFile = absTargetFile
+		}
 	}
 	return FailedProjectError{TargetFile: targetFile, Err: result.Error}
 }

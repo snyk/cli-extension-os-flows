@@ -111,7 +111,7 @@ func (dr *depgraphResolver) GetDepGraphsWithIdentity(
 	}
 
 	logger.Info().Msgf("invoking ecosystems orchestrator with raw flags: %s", rawFlags)
-	registry, err := orchestrator.NewDefaultPluginRegistry(ictx)
+	registry, err := orchestrator.NewDefaultPluginRegistry(withInputDir(ictx, inputDir))
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to create plugin registry: %w", err)
 	}

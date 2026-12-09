@@ -6,9 +6,25 @@ import (
 	"path/filepath"
 
 	"github.com/snyk/go-application-framework/pkg/configuration"
+	"github.com/snyk/go-application-framework/pkg/workflow"
 
 	"github.com/snyk/cli-extension-os-flows/pkg/flags"
 )
+
+type inputDirInvocationContext struct {
+	workflow.InvocationContext
+	config configuration.Configuration
+}
+
+func (c *inputDirInvocationContext) GetConfiguration() configuration.Configuration {
+	return c.config
+}
+
+func withInputDir(ictx workflow.InvocationContext, inputDir string) *inputDirInvocationContext {
+	config := ictx.GetConfiguration().Clone()
+	config.Set(configuration.INPUT_DIRECTORY, inputDir)
+	return &inputDirInvocationContext{InvocationContext: ictx, config: config}
+}
 
 // GetInputDirectories resolves all input directories from configuration,
 // falling back to the current working directory if none are set.
