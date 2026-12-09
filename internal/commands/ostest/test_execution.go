@@ -66,9 +66,9 @@ func RunTestWithSubject(
 	})
 }
 
-// RunTestWithResources executes the test flow with the provided test resources (for SBOM flows).
+// RunMonitorTestWithResources executes the test flow with the provided test resources (for the monitor flow).
 // Returns legacy JSON and/or human-readable workflow data, depending on parameters.
-func RunTestWithResources(
+func RunMonitorTestWithResources(
 	ctx context.Context,
 	targetDir string,
 	testClient testapi.TestClient,
@@ -118,9 +118,9 @@ func RunTestWithResourcesByComponent(
 	}, true)
 }
 
-// RunTestWithResourcesByProject executes the test flow with the provided test resources and
+// RunTestWithResources executes the test flow with the provided test resources and
 // reports one result per project in projects.
-func RunTestWithResourcesByProject(
+func RunTestWithResources(
 	ctx context.Context,
 	targetDir string,
 	testClient testapi.TestClient,

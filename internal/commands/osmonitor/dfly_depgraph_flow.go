@@ -50,7 +50,7 @@ func RunDflyMonitorFlow(
 		}
 
 		_, wfData, err := common.RunDflyDepgraphTest(
-			ctx, inputDir, depGraphs, clients, orgUUID, localPolicy, reachOpts, ostest.RunTestWithResources,
+			ctx, inputDir, depGraphs, clients, orgUUID, localPolicy, reachOpts, ostest.RunMonitorTestWithResources,
 		)
 		if reportFailedDirectories && isNoSupportedFilesFoundError(err) {
 			projects = append(projects, monitoredProject{path: inputDir, err: err})

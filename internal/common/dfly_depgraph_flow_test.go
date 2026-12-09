@@ -89,7 +89,7 @@ func Test_RunDflyDepgraphFlow_JSON(t *testing.T) {
 		orgID,
 		nil,
 		nil,
-		ostest.RunTestWithResourcesByProject,
+		ostest.RunTestWithResources,
 	)
 	require.NoError(t, err)
 
@@ -155,7 +155,7 @@ func Test_RunDflyDepgraphFlow_HumanReadable(t *testing.T) {
 		orgID,
 		nil,
 		nil,
-		ostest.RunTestWithResourcesByProject,
+		ostest.RunTestWithResources,
 	)
 	require.NoError(t, err)
 
@@ -214,7 +214,7 @@ func Test_RunDflyDepgraphFlow_WhenSomeManifestsFailToResolve_ThenWarnsAboutThem(
 			uuid.New(),
 			nil,
 			nil,
-			ostest.RunTestWithResourcesByProject,
+			ostest.RunTestWithResources,
 		)
 	})
 
@@ -333,7 +333,7 @@ func Test_RunDflyDepgraphFlow_UploadingDepgraphsFail(t *testing.T) {
 	_, _, err := common.RunDflyDepgraphFlow(
 		ctx, ".", fdr,
 		common.FlowClients{FileUploadClient: ffc, TestClient: mockTestClient},
-		orgID, nil, nil, ostest.RunTestWithResourcesByProject,
+		orgID, nil, nil, ostest.RunTestWithResources,
 	)
 	assert.ErrorContains(t, err, "failed to upload dependency graphs")
 }
@@ -357,7 +357,7 @@ func Test_RunDflyDepgraphFlow_DepgraphResolverFails(t *testing.T) {
 	_, _, err := common.RunDflyDepgraphFlow(
 		ctx, ".", fdr,
 		common.FlowClients{FileUploadClient: ffc, TestClient: mockTestClient},
-		orgID, nil, nil, ostest.RunTestWithResourcesByProject,
+		orgID, nil, nil, ostest.RunTestWithResources,
 	)
 	assert.ErrorContains(t, err, "failed to extract dependency graphs")
 }
@@ -381,7 +381,7 @@ func Test_RunDflyDepgraphFlow_NoProjectsDetectedReturnsNoSupportedFilesFound(t *
 	_, _, err := common.RunDflyDepgraphFlow(
 		ctx, "/test/dir", fdr,
 		common.FlowClients{FileUploadClient: ffc, TestClient: mockTestClient},
-		orgID, nil, nil, ostest.RunTestWithResourcesByProject,
+		orgID, nil, nil, ostest.RunTestWithResources,
 	)
 
 	require.Error(t, err)
@@ -428,7 +428,7 @@ func Test_RunDflyDepgraphFlow_SkipsSourceUploadWhenNoSupportedSources(t *testing
 		ctx, ".", fdr,
 		common.FlowClients{FileUploadClient: ffc, TestClient: mockTestClient},
 		orgID, nil, &common.ReachabilityOpts{SourceDir: sourceDir},
-		ostest.RunTestWithResourcesByProject,
+		ostest.RunTestWithResources,
 	)
 	require.NoError(t, err)
 
@@ -489,7 +489,7 @@ func Test_RunDflyDepgraphFlow_ConfigMetadataForwarded(t *testing.T) {
 		ctx, ".", fdr,
 		common.FlowClients{FileUploadClient: ffc, TestClient: mockTestClient},
 		orgID, nil, nil,
-		ostest.RunTestWithResourcesByProject,
+		ostest.RunTestWithResources,
 	)
 	require.NoError(t, err)
 
@@ -558,7 +558,7 @@ func Test_RunDflyDepgraphFlow_PublishReportForwarded(t *testing.T) {
 		ctx, ".", fdr,
 		common.FlowClients{FileUploadClient: ffc, TestClient: mockTestClient},
 		orgID, nil, nil,
-		ostest.RunTestWithResourcesByProject,
+		ostest.RunTestWithResources,
 	)
 	require.NoError(t, err)
 
@@ -615,7 +615,7 @@ func Test_RunDflyDepgraphFlow_TagsFallbackToProjectTags(t *testing.T) {
 		ctx, ".", fdr,
 		common.FlowClients{FileUploadClient: ffc, TestClient: mockTestClient},
 		orgID, nil, nil,
-		ostest.RunTestWithResourcesByProject,
+		ostest.RunTestWithResources,
 	)
 	require.NoError(t, err)
 
@@ -671,7 +671,7 @@ func Test_RunDflyDepgraphFlow_ReachabilityAnalysisIsFalseWithoutSourceCodeUpload
 				ctx, ".", fdr,
 				common.FlowClients{FileUploadClient: fileupload.NewFakeClient(), TestClient: mockTestClient},
 				uuid.New(), nil, nil,
-				ostest.RunTestWithResourcesByProject,
+				ostest.RunTestWithResources,
 			)
 			require.NoError(t, err)
 
@@ -707,7 +707,7 @@ func Test_RunDflyDepgraphFlow_FailsWhenPolicyFileUploadFails(t *testing.T) {
 		ctx, inputDir, newDflySinglePkgResolver(),
 		common.FlowClients{FileUploadClient: uploads, TestClient: mockTestClient},
 		uuid.New(), nil, nil,
-		ostest.RunTestWithResourcesByProject,
+		ostest.RunTestWithResources,
 	)
 
 	require.ErrorContains(t, err, "failed to upload .snyk policy files")
@@ -739,7 +739,7 @@ func Test_RunDflyDepgraphFlow_ReachabilityOff_UploadsOnlyPolicyFiles(t *testing.
 		ctx, inputDir, newDflySinglePkgResolver(),
 		common.FlowClients{FileUploadClient: ffc, TestClient: mockTestClient},
 		uuid.New(), nil, nil,
-		ostest.RunTestWithResourcesByProject,
+		ostest.RunTestWithResources,
 	)
 	require.NoError(t, err)
 
@@ -787,7 +787,7 @@ func Test_RunDflyDepgraphFlow_ReachabilityOn_AddsPolicyFilesToSourceUpload(t *te
 			DeeproxyClient:   deeproxy.NewFakeClient(deeproxy.AllowList{Extensions: []string{".js"}}, nil),
 		},
 		uuid.New(), nil, &common.ReachabilityOpts{SourceDir: sourceDir},
-		ostest.RunTestWithResourcesByProject,
+		ostest.RunTestWithResources,
 	)
 	require.NoError(t, err)
 
@@ -836,7 +836,7 @@ func Test_RunDflyDepgraphFlow_ReachabilityOn_UploadsPolicyFilesAloneWhenNoSuppor
 				ctx, sourceDir, newDflySinglePkgResolver(),
 				common.FlowClients{FileUploadClient: ffc, TestClient: mockTestClient, DeeproxyClient: tc.deeproxy},
 				uuid.New(), nil, &common.ReachabilityOpts{SourceDir: sourceDir},
-				ostest.RunTestWithResourcesByProject,
+				ostest.RunTestWithResources,
 			)
 			require.NoError(t, err)
 
@@ -878,7 +878,7 @@ func Test_RunDflyDepgraphFlow_ReachabilityOn_FailsWhenSourceCodeUploadFails(t *t
 			DeeproxyClient:   deeproxy.NewFakeClient(deeproxy.AllowList{}, errors.New("filters unavailable")),
 		},
 		uuid.New(), nil, &common.ReachabilityOpts{SourceDir: sourceDir},
-		ostest.RunTestWithResourcesByProject,
+		ostest.RunTestWithResources,
 	)
 
 	require.ErrorContains(t, err, "failed to upload source code")
@@ -988,7 +988,7 @@ func runDflyFlowWithSourceDir(t *testing.T, inputDir, sourceDir string) (*fileup
 			DeeproxyClient:   deeproxy.NewFakeClient(deeproxy.AllowList{Extensions: []string{".js", ".go"}}, nil),
 		},
 		uuid.New(), nil, &common.ReachabilityOpts{SourceDir: sourceDir},
-		ostest.RunTestWithResourcesByProject,
+		ostest.RunTestWithResources,
 	)
 	require.NoError(t, err)
 	return ffc, started, shown

@@ -41,7 +41,7 @@ func Test_RunDflyMonitorFlow_JSON(t *testing.T) {
 		ctx, ".", fdr,
 		common.FlowClients{FileUploadClient: ffc, TestClient: mockTestClient},
 		orgID, nil, nil,
-		ostest.RunTestWithResourcesByProject,
+		ostest.RunTestWithResources,
 	)
 	require.NoError(t, err)
 
@@ -63,7 +63,7 @@ func Test_RunDflyMonitorFlow_MonitorIsSet(t *testing.T) {
 		ctx, ".", fdr,
 		common.FlowClients{FileUploadClient: ffc, TestClient: mockTestClient},
 		orgID, nil, nil,
-		ostest.RunTestWithResourcesByProject,
+		ostest.RunTestWithResources,
 	)
 	require.NoError(t, err)
 
@@ -95,7 +95,7 @@ func Test_RunDflyMonitorFlow_ProjectMetadataForwarded(t *testing.T) {
 		ctx, ".", fdr,
 		common.FlowClients{FileUploadClient: ffc, TestClient: mockTestClient},
 		orgID, nil, nil,
-		ostest.RunTestWithResourcesByProject,
+		ostest.RunTestWithResources,
 	)
 	require.NoError(t, err)
 
@@ -130,7 +130,7 @@ func Test_RunDflyMonitorFlow_UploadFailure(t *testing.T) {
 		ctx, ".", fdr,
 		common.FlowClients{FileUploadClient: ffc, TestClient: mockTestClient},
 		orgID, nil, nil,
-		ostest.RunTestWithResourcesByProject,
+		ostest.RunTestWithResources,
 	)
 	assert.ErrorContains(t, err, "failed to upload dependency graphs")
 }

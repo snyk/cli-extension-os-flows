@@ -57,7 +57,7 @@ func RunDflyDepgraphFlow(
 	orgUUID uuid.UUID,
 	localPolicy *testapi.LocalPolicy,
 	reachabilityOpts *ReachabilityOpts,
-	runTest RunTestWithResourcesByProjectFunc,
+	runTest RunTestWithResourcesFunc,
 ) ([]definitions.LegacyVulnerabilityResponse, []workflow.Data, error) {
 	depGraphs, failed, err := ResolveDflyDepgraphs(ctx, inputDir, dgResolver)
 	if err != nil {
@@ -93,7 +93,7 @@ func RunDflyDepgraphTest(
 	orgUUID uuid.UUID,
 	localPolicy *testapi.LocalPolicy,
 	reachabilityOpts *ReachabilityOpts,
-	runTest RunTestWithResourcesFunc,
+	runTest RunMonitorTestWithResourcesFunc,
 ) ([]definitions.LegacyVulnerabilityResponse, []workflow.Data, error) {
 	inst := cmdctx.Instrumentation(ctx)
 
@@ -127,7 +127,7 @@ func runDflyDepgraphTestByProject(
 	orgUUID uuid.UUID,
 	localPolicy *testapi.LocalPolicy,
 	reachabilityOpts *ReachabilityOpts,
-	runTest RunTestWithResourcesByProjectFunc,
+	runTest RunTestWithResourcesFunc,
 ) ([]definitions.LegacyVulnerabilityResponse, []workflow.Data, error) {
 	inst := cmdctx.Instrumentation(ctx)
 
