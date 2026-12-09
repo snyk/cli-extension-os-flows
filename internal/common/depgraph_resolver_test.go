@@ -1,19 +1,13 @@
 package common_test
 
 import (
-	"context"
 	"encoding/json"
 	"path/filepath"
 	"testing"
 
-	"github.com/golang/mock/gomock"
-	"github.com/rs/zerolog"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/identity"
 	"github.com/snyk/go-application-framework/pkg/configuration"
-	gafmocks "github.com/snyk/go-application-framework/pkg/mocks"
-	"github.com/snyk/go-application-framework/pkg/networking"
-	"github.com/snyk/go-application-framework/pkg/workflow"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -21,53 +15,6 @@ import (
 	"github.com/snyk/cli-extension-os-flows/internal/util"
 	"github.com/snyk/cli-extension-os-flows/pkg/flags"
 )
-
-const fakeLegacyCLIGraph = `{"normalisedTargetFile":"package.json","depGraph":{"schemaVersion":"1.2.0","pkgManager":{"name":"npm"},` +
-	`"pkgs":[{"id":"app@1.0.0","info":{"name":"app","version":"1.0.0"}}],` +
-	`"graph":{"rootNodeId":"root-node","nodes":[{"nodeId":"root-node","pkgId":"app@1.0.0","deps":[]}]}}}`
-
-func TestGetDepGraphsWithIdentity_WithSeveralInputDirectories_ResolvesTheDirectoryItIsGiven(t *testing.T) {
-	dirA, dirB := t.TempDir(), t.TempDir()
-	ictx, legacyCLIArgs := invocationContextWithFakeLegacyCLI(t, dirA, dirB)
-
-	_, _, err := common.NewDepgraphResolver().GetDepGraphsWithIdentity(ictx, dirB)
-
-	require.NoError(t, err)
-	require.Len(t, *legacyCLIArgs, 1)
-	assert.Contains(t, (*legacyCLIArgs)[0], dirB)
-	assert.NotContains(t, (*legacyCLIArgs)[0], dirA)
-}
-
-func invocationContextWithFakeLegacyCLI(
-	t *testing.T,
-	inputDirs ...string,
-) (ictx *gafmocks.MockInvocationContext, legacyCLIArgsPerCall *[][]string) {
-	t.Helper()
-	ctrl := gomock.NewController(t)
-	logger := zerolog.Nop()
-	config := configuration.New()
-	config.Set(configuration.INPUT_DIRECTORY, inputDirs)
-	config.Set(configuration.RAW_CMD_ARGS, append([]string{"test"}, inputDirs...))
-
-	var legacyCLIArgs [][]string
-	legacyCLI := workflow.NewWorkflowIdentifier("legacycli")
-	engine := gafmocks.NewMockEngine(ctrl)
-	engine.EXPECT().InvokeWithConfig(legacyCLI, gomock.Any()).DoAndReturn(
-		func(id workflow.Identifier, cfg configuration.Configuration) ([]workflow.Data, error) {
-			legacyCLIArgs = append(legacyCLIArgs, cfg.GetStringSlice(configuration.RAW_CMD_ARGS))
-			graph := workflow.NewData(workflow.NewTypeIdentifier(id, "legacycli"), "application/json", []byte(fakeLegacyCLIGraph))
-			return []workflow.Data{graph}, nil
-		},
-	).AnyTimes()
-
-	ictx = gafmocks.NewMockInvocationContext(ctrl)
-	ictx.EXPECT().GetConfiguration().Return(config).AnyTimes()
-	ictx.EXPECT().GetEngine().Return(engine).AnyTimes()
-	ictx.EXPECT().GetEnhancedLogger().Return(&logger).AnyTimes()
-	ictx.EXPECT().GetNetworkAccess().Return(networking.NewNetworkAccess(config)).AnyTimes()
-	ictx.EXPECT().Context().Return(context.Background()).AnyTimes()
-	return ictx, &legacyCLIArgs
-}
 
 func TestBuildIdentity(t *testing.T) {
 	t.Run("populates all fields from project descriptor", func(t *testing.T) {

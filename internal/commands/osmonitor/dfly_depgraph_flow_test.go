@@ -637,6 +637,42 @@ func Test_OSWorkflow_DflyFF_RemoteRepoURLFlag_UsesDflyFlow(t *testing.T) {
 	assert.Error(t, err)
 }
 
+func Test_OSWorkflow_DflyFF_SeveralInputDirs_ResolvesEachDirectory(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	dirA := initGitRepo(t, "https://github.com/acme/a.git")
+	dirB := initGitRepo(t, "https://github.com/acme/b.git")
+
+	var legacyCLIArgs [][]string
+	legacyWorkflowID := workflow.NewWorkflowIdentifier("legacycli")
+	mockEngine := createMockEngine(ctrl)
+	mockEngine.EXPECT().
+		InvokeWithConfig(legacyWorkflowID, gomock.Any()).
+		DoAndReturn(func(_ workflow.Identifier, cfg configuration.Configuration) ([]workflow.Data, error) {
+			legacyCLIArgs = append(legacyCLIArgs, cfg.GetStringSlice(configuration.RAW_CMD_ARGS))
+			failedProject := workflow.NewData(
+				workflow.NewTypeIdentifier(legacyWorkflowID, "legacycli"), "application/json",
+				[]byte(`{"normalisedTargetFile":"package.json","error":"could not parse package.json"}`),
+			)
+			return []workflow.Data{failedProject}, nil
+		}).
+		AnyTimes()
+
+	mockIctx := createMockInvocationCtxWithURL(t, ctrl, mockEngine)
+	cfg := mockIctx.GetConfiguration()
+	cfg.Set(constants.FeatureFlagDlfyCLIRollout, true)
+	cfg.Set(configuration.INPUT_DIRECTORY, []string{dirA, dirB})
+	cfg.Set(configuration.RAW_CMD_ARGS, []string{"monitor", dirA, dirB})
+
+	_, err := osmonitor.OSWorkflow(mockIctx, []workflow.Data{})
+
+	require.Error(t, err)
+	require.Len(t, legacyCLIArgs, 2)
+	assert.Contains(t, legacyCLIArgs[0], dirA)
+	assert.Contains(t, legacyCLIArgs[1], dirB)
+}
+
 func Test_OSWorkflow_ForceLegacy_OverridesDflyFF(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
