@@ -100,7 +100,7 @@ func RunDflyDepgraphTest(
 	inst := cmdctx.Instrumentation(ctx)
 
 	if len(depGraphs) == 0 {
-		return nil, nil, newNoSupportedFilesFoundError(inputDir)
+		return nil, nil, NewNoSupportedFilesFoundError(inputDir)
 	}
 
 	tmpRootDir, paths, err := createDepgraphTmpFiles(depGraphs)

@@ -37,6 +37,21 @@ func TestCollectDepgraphs_AllProjects_ReturnsResolvedGraphsAlongsideFailedManife
 	assert.Equal(t, filepath.Join(collectInputDir, "go.mod"), failed[0].TargetFile)
 }
 
+func TestCollectDepgraphs_AllProjects_WithARelativeInputDir_ReportsAFailedManifestByItsAbsolutePath(t *testing.T) {
+	results := resultsChannel(
+		failedResult("go.mod", errors.New("go: inconsistent vendoring")),
+		resolvedResult(),
+	)
+
+	_, failed, err := collectDepgraphs(allProjectsConfig(), results, filepath.Join("relative", "dir"))
+
+	require.NoError(t, err)
+	require.Len(t, failed, 1)
+	absPath, err := filepath.Abs(filepath.Join("relative", "dir", "go.mod"))
+	require.NoError(t, err)
+	assert.Equal(t, absPath, failed[0].TargetFile)
+}
+
 func TestCollectDepgraphs_KeepsTheManifestPathOfEachResolvedGraph(t *testing.T) {
 	dgs, _, err := collectDepgraphs(configuration.New(), resultsChannel(resolvedResult()), collectInputDir)
 

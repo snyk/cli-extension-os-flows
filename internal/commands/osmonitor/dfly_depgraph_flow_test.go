@@ -330,7 +330,80 @@ func Test_RunDflyMonitorFlow_WhenADirectoryFailsToResolve_ThenFailsAfterMonitori
 	)
 }
 
-func Test_RunDflyMonitorFlow_WhenADirectoryFailsToResolve_WithJSONOutput_ThenReturnsItsError(t *testing.T) {
+func Test_RunDflyMonitorFlow_WhenADirectoryHasNoSupportedFiles_ThenFailsAfterMonitoringTheNext(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	ctx, orgID, _ := setupDflyTestFixture(t, ctrl)
+	emptyDir, healthyDir := t.TempDir(), t.TempDir()
+	frontendName := "frontend-project"
+	frontendURL := "https://app.snyk.io/org/some-org/project/" + uuid.NewString() + "/history/" + uuid.NewString()
+	mockTestClient := setupMockTestClientWithComponents(ctrl, testapi.Pass, []testapi.TestComponent{
+		{Key: "npm:frontend", ProjectName: &frontendName, SnapshotUrl: &frontendURL, ScanType: testapi.FindingTypeSca},
+	})
+	resolver := resolverPerInputDir{
+		emptyDir: common.NewFakeDepgraphResolver(nil, nil),
+		healthyDir: common.NewFakeDepgraphResolver(
+			[]common.DepgraphWithIdentity{newDepgraphWithIdentity(common.Identity{Type: "npm", Name: "frontend"})}, nil),
+	}
+
+	_, err := osmonitor.RunDflyMonitorFlow(
+		ctx, []string{emptyDir, healthyDir}, orgID,
+		common.FlowClients{FileUploadClient: fileupload.NewFakeClient(), TestClient: mockTestClient},
+		resolver,
+	)
+
+	var catalogErr snyk_errors.Error
+	require.ErrorAs(t, err, &catalogErr)
+	assert.Empty(t, catalogErr.Description, "no generic description is shown above the project blocks")
+	assert.Equal(t,
+		"\nMonitoring "+emptyDir+"...\n\n"+
+			common.NewNoSupportedFilesFoundError(emptyDir).Detail+
+			"\n\n-------------------------------------------------------\n"+
+			"\nMonitoring "+healthyDir+" (frontend-project)...\n\n"+
+			"Explore this snapshot at "+frontendURL+"\n\n"+
+			"Notifications about newly disclosed issues related to these dependencies will be emailed to you.\n",
+		catalogErr.Detail,
+	)
+}
+
+func Test_RunDflyMonitorFlow_WhenAnyDirectoryHasNoSupportedFiles_ThenFailsWithTheNoSupportedFilesCode(t *testing.T) {
+	brokenResolver := common.NewFakeDepgraphResolver(nil,
+		snyk_cli_errors.NewGeneralSCAFailureError("Dependency snyk was not found in package-lock.json."))
+	emptyResolver := common.NewFakeDepgraphResolver(nil, nil)
+
+	for name, resolvers := range map[string][]common.DepgraphResolver{
+		"the only directory":                  {emptyResolver},
+		"after a directory failed to resolve": {brokenResolver, emptyResolver},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+
+			ctx, orgID, _ := setupDflyTestFixture(t, ctrl)
+			inputDirs := make([]string, 0, len(resolvers))
+			resolver := resolverPerInputDir{}
+			for _, dirResolver := range resolvers {
+				dir := t.TempDir()
+				inputDirs = append(inputDirs, dir)
+				resolver[dir] = dirResolver
+			}
+
+			_, err := osmonitor.RunDflyMonitorFlow(
+				ctx, inputDirs, orgID,
+				common.FlowClients{FileUploadClient: fileupload.NewFakeClient(), TestClient: gafclientmocks.NewMockTestClient(ctrl)},
+				resolver,
+			)
+
+			var catalogErr snyk_errors.Error
+			require.ErrorAs(t, err, &catalogErr)
+			assert.Equal(t, snyk_cli_errors.NewNoSupportedFilesFoundError("").ErrorCode, catalogErr.ErrorCode,
+				"exits 3 when any directory has no supported files")
+		})
+	}
+}
+
+func Test_RunDflyMonitorFlow_WhenTheOnlyDirectoryFailsToResolve_WithJSONOutput_ThenReturnsItsError(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
@@ -348,6 +421,100 @@ func Test_RunDflyMonitorFlow_WhenADirectoryFailsToResolve_WithJSONOutput_ThenRet
 	require.ErrorAs(t, err, &catalogErr)
 	assert.Equal(t, resolveErr.ErrorCode, catalogErr.ErrorCode, "returns the directory's own error")
 	assert.Equal(t, resolveErr.Detail, catalogErr.Detail)
+}
+
+func Test_RunDflyMonitorFlow_WithJSON_WhenADirectoryCannotBeMonitored_ThenPrintsAnEntryForEveryDirectory(t *testing.T) {
+	for name, tc := range map[string]struct {
+		resolver common.DepgraphResolver
+		failure  func(dir string) string
+	}{
+		"it fails to resolve": {
+			resolver: common.NewFakeDepgraphResolver(nil,
+				snyk_cli_errors.NewGeneralSCAFailureError("Dependency snyk was not found in package-lock.json.")),
+			failure: func(string) string { return "Dependency snyk was not found in package-lock.json." },
+		},
+		"it has no supported files": {
+			resolver: common.NewFakeDepgraphResolver(nil, nil),
+			failure:  func(dir string) string { return common.NewNoSupportedFilesFoundError(dir).Detail },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+
+			ctx, orgID := setupDflyJSONTestFixture(t, ctrl)
+			failingDir, healthyDir := t.TempDir(), t.TempDir()
+			frontendName := "frontend-project"
+			frontendURL := "https://app.snyk.io/org/some-org/project/" + uuid.NewString() + "/history/" + uuid.NewString()
+			mockTestClient := setupMockTestClientWithComponents(ctrl, testapi.Pass, []testapi.TestComponent{
+				{Key: "npm:frontend", ProjectName: &frontendName, SnapshotUrl: &frontendURL, ScanType: testapi.FindingTypeSca},
+			})
+			resolver := resolverPerInputDir{
+				failingDir: tc.resolver,
+				healthyDir: common.NewFakeDepgraphResolver(
+					[]common.DepgraphWithIdentity{newDepgraphWithIdentity(common.Identity{Type: "npm", Name: "frontend"})}, nil),
+			}
+
+			var err error
+			stdout := captureStdout(t, func() {
+				_, err = osmonitor.RunDflyMonitorFlow(
+					ctx, []string{failingDir, healthyDir}, orgID,
+					common.FlowClients{FileUploadClient: fileupload.NewFakeClient(), TestClient: mockTestClient},
+					resolver,
+				)
+			})
+
+			var catalogErr snyk_errors.Error
+			require.ErrorAs(t, err, &catalogErr)
+			assert.Equal(t, true, catalogErr.Meta["hasBeenDisplayed"], "the CLI must not print the error after the JSON")
+			assert.Equal(t, `[
+  {
+    "ok": false,
+    "error": `+jsonString(t, tc.failure(failingDir))+`,
+    "path": `+jsonString(t, failingDir)+`
+  },
+  {
+    "ok": true,
+    "org": "some-org",
+    "id": "",
+    "isMonitored": true,
+    "uri": "`+frontendURL+`",
+    "path": `+jsonString(t, healthyDir)+`,
+    "manageUrl": "https://api.snyk.io/org/some-org/manage",
+    "packageManager": "npm",
+    "projectName": "frontend-project"
+  }
+]
+`, stdout)
+		})
+	}
+}
+
+func Test_RunDflyMonitorFlow_WithJSON_WhenAnyDirectoryHasNoSupportedFiles_ThenFailsWithTheNoSupportedFilesCode(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	ctx, orgID := setupDflyJSONTestFixture(t, ctrl)
+	brokenDir, emptyDir := t.TempDir(), t.TempDir()
+	resolver := resolverPerInputDir{
+		brokenDir: common.NewFakeDepgraphResolver(nil,
+			snyk_cli_errors.NewGeneralSCAFailureError("Dependency snyk was not found in package-lock.json.")),
+		emptyDir: common.NewFakeDepgraphResolver(nil, nil),
+	}
+
+	var err error
+	captureStdout(t, func() {
+		_, err = osmonitor.RunDflyMonitorFlow(
+			ctx, []string{brokenDir, emptyDir}, orgID,
+			common.FlowClients{FileUploadClient: fileupload.NewFakeClient(), TestClient: gafclientmocks.NewMockTestClient(ctrl)},
+			resolver,
+		)
+	})
+
+	var catalogErr snyk_errors.Error
+	require.ErrorAs(t, err, &catalogErr)
+	assert.Equal(t, snyk_cli_errors.NewNoSupportedFilesFoundError("").ErrorCode, catalogErr.ErrorCode,
+		"exits 3 when any directory has no supported files, even after one that failed to resolve")
 }
 
 func Test_RunDflyMonitorFlow_WhenResolutionTimesOut_ThenReturnsTheTimeoutError(t *testing.T) {
@@ -635,6 +802,42 @@ func Test_OSWorkflow_DflyFF_RemoteRepoURLFlag_UsesDflyFlow(t *testing.T) {
 	// --remote-repo-url supplies the SCM context, so the dfly flow runs (and fails on the empty project).
 	_, err := osmonitor.OSWorkflow(mockIctx, []workflow.Data{})
 	assert.Error(t, err)
+}
+
+func Test_OSWorkflow_DflyFF_SeveralInputDirs_ResolvesEachDirectory(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	dirA := initGitRepo(t, "https://github.com/acme/a.git")
+	dirB := initGitRepo(t, "https://github.com/acme/b.git")
+
+	var legacyCLIArgs [][]string
+	legacyWorkflowID := workflow.NewWorkflowIdentifier("legacycli")
+	mockEngine := createMockEngine(ctrl)
+	mockEngine.EXPECT().
+		InvokeWithConfig(legacyWorkflowID, gomock.Any()).
+		DoAndReturn(func(_ workflow.Identifier, cfg configuration.Configuration) ([]workflow.Data, error) {
+			legacyCLIArgs = append(legacyCLIArgs, cfg.GetStringSlice(configuration.RAW_CMD_ARGS))
+			failedProject := workflow.NewData(
+				workflow.NewTypeIdentifier(legacyWorkflowID, "legacycli"), "application/json",
+				[]byte(`{"normalisedTargetFile":"package.json","error":"could not parse package.json"}`),
+			)
+			return []workflow.Data{failedProject}, nil
+		}).
+		AnyTimes()
+
+	mockIctx := createMockInvocationCtxWithURL(t, ctrl, mockEngine)
+	cfg := mockIctx.GetConfiguration()
+	cfg.Set(constants.FeatureFlagDlfyCLIRollout, true)
+	cfg.Set(configuration.INPUT_DIRECTORY, []string{dirA, dirB})
+	cfg.Set(configuration.RAW_CMD_ARGS, []string{"monitor", dirA, dirB})
+
+	_, err := osmonitor.OSWorkflow(mockIctx, []workflow.Data{})
+
+	require.Error(t, err)
+	require.Len(t, legacyCLIArgs, 2)
+	assert.Contains(t, legacyCLIArgs[0], dirA)
+	assert.Contains(t, legacyCLIArgs[1], dirB)
 }
 
 func Test_OSWorkflow_ForceLegacy_OverridesDflyFF(t *testing.T) {

@@ -177,7 +177,7 @@ func optionalMetaDataBytes(data workflow.Data, key string) []byte {
 }
 
 func getDepgraphsFromOrchestrator(ictx workflow.InvocationContext, inputDir string, opts *ecosystems.SCAPluginOptions) ([]RawDepGraphWithMeta, error) {
-	registry, err := orchestrator.NewDefaultPluginRegistry(ictx)
+	registry, err := orchestrator.NewDefaultPluginRegistry(withInputDir(ictx, inputDir))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create plugin registry: %w", err)
 	}
@@ -236,12 +236,13 @@ func aggregateResults(
 	}
 
 	if len(rawDepGraphs) == 0 {
-		return nil, newNoSupportedFilesFoundError(inputDir)
+		return nil, NewNoSupportedFilesFoundError(inputDir)
 	}
 	return rawDepGraphs, nil
 }
 
-func newNoSupportedFilesFoundError(inputDir string) error {
+// NewNoSupportedFilesFoundError returns the catalog error for a directory with no supported target files.
+func NewNoSupportedFilesFoundError(inputDir string) snyk_errors.Error {
 	return snyk_cli_errors.NewNoSupportedFilesFoundError(fmt.Sprintf(
 		"Could not detect supported target files in %s.\n"+
 			"Please see our documentation for supported languages and target files: "+

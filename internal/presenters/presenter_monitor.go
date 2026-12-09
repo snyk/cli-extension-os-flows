@@ -14,6 +14,7 @@ type MonitoredProject struct {
 	SnapshotURL    string
 	PackageManager string
 	Failure        string
+	FailedManifest bool
 }
 
 // RenderMonitorOutput writes legacy `snyk monitor` output: one block per project.
@@ -53,7 +54,7 @@ func RenderMonitorJSON(w io.Writer, org, manageURL string, projects []MonitoredP
 	results := make([]any, 0, len(projects))
 	for _, project := range projects {
 		if project.Failure != "" {
-			results = append(results, monitorJSONFailure{Error: monitorFailurePrefix + project.Failure, Path: project.Path})
+			results = append(results, monitorJSONFailure{Error: monitorJSONError(&project), Path: project.Path})
 			continue
 		}
 		results = append(results, monitorJSONResult{
@@ -80,4 +81,11 @@ func RenderMonitorJSON(w io.Writer, org, manageURL string, projects []MonitoredP
 		return fmt.Errorf("failed to encode monitor JSON: %w", err)
 	}
 	return nil
+}
+
+func monitorJSONError(project *MonitoredProject) string {
+	if project.FailedManifest {
+		return monitorFailurePrefix + project.Failure
+	}
+	return project.Failure
 }
