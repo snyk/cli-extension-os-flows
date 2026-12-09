@@ -102,13 +102,10 @@ func RunDflyDepgraphTest(
 		return nil, nil, err
 	}
 
-	projectName := depGraphs[0].Identity.Name
-	targetFile := depGraphs[0].Identity.TargetFile
-
 	osAnalysisStart := time.Now()
 	legacyVuln, wfData, err := runTest(
 		ctx, inputDir, clients.TestClient, resources,
-		projectName, "", 0, targetFile, targetFile, orgUUID.String(), testConfig,
+		"", "", 0, "", "", orgUUID.String(), testConfig,
 	)
 	if inst != nil {
 		inst.RecordOSAnalysisTime(time.Since(osAnalysisStart).Milliseconds())
@@ -134,13 +131,14 @@ func runDflyDepgraphTestByProject(
 ) ([]definitions.LegacyVulnerabilityResponse, []workflow.Data, error) {
 	inst := cmdctx.Instrumentation(ctx)
 
+	projects := ProjectDetailsOf(depGraphs)
 	resources, testConfig, err := prepareDflyTest(ctx, inputDir, depGraphs, clients, orgUUID, localPolicy, reachabilityOpts)
 	if err != nil {
 		return nil, nil, err
 	}
 
 	osAnalysisStart := time.Now()
-	legacyVulns, wfData, err := runTest(ctx, inputDir, clients.TestClient, resources, depGraphs, orgUUID.String(), testConfig)
+	legacyVulns, wfData, err := runTest(ctx, inputDir, clients.TestClient, resources, projects, orgUUID.String(), testConfig)
 	if inst != nil {
 		inst.RecordOSAnalysisTime(time.Since(osAnalysisStart).Milliseconds())
 	}

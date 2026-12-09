@@ -55,10 +55,10 @@ func Test_RunTestWithResourcesByProject_ReportsEachProjectWithItsOwnIdentity(t *
 
 	legacyJSON, _, err := ostest.RunTestWithResourcesByProject(
 		sbomTestContext(t, ictx), ".", testClient, nil,
-		[]common.DepgraphWithIdentity{
+		common.ProjectDetailsOf([]common.DepgraphWithIdentity{
 			projectDepgraph(common.Identity{Type: "npm", Name: "proj-a"}, "proj-a/package-lock.json", 2),
 			projectDepgraph(common.Identity{Type: "npm", Name: "proj-b"}, "proj-b/package-lock.json", 1),
-		},
+		}),
 		orgID.String(), &testapi.TestConfiguration{},
 	)
 	require.NoError(t, err)
@@ -82,6 +82,44 @@ func Test_RunTestWithResourcesByProject_ReportsEachProjectWithItsOwnIdentity(t *
 	assert.Len(t, legacyJSON[1].Vulnerabilities, 1)
 }
 
+func Test_RunTestWithResourcesByProject_DoesNotNameUnattributedFindingsAfterAProject(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	projA := "npm:proj-a"
+	projB := "npm:proj-b"
+	ictx, testClient, _, _, orgID := setupMultiComponentSbomTest(t, ctrl, true,
+		[]testapi.TestComponent{
+			{Key: projA, ScanType: testapi.FindingTypeSca},
+			{Key: projB, ScanType: testapi.FindingTypeSca},
+		},
+		[]testapi.FindingData{
+			componentFinding(t, "a1", projA),
+			componentFinding(t, "b1", projB),
+			componentFinding(t, "unattributed", ""),
+		},
+		nil,
+	)
+
+	legacyJSON, _, err := ostest.RunTestWithResourcesByProject(
+		sbomTestContext(t, ictx), ".", testClient, nil,
+		common.ProjectDetailsOf([]common.DepgraphWithIdentity{
+			projectDepgraph(common.Identity{Type: "npm", Name: "proj-a", TargetFile: "proj-a/package.json"}, "proj-a/package-lock.json", 1),
+			projectDepgraph(common.Identity{Type: "npm", Name: "proj-b", TargetFile: "proj-b/package.json"}, "proj-b/package-lock.json", 1),
+		}),
+		orgID.String(), &testapi.TestConfiguration{},
+	)
+	require.NoError(t, err)
+
+	require.Len(t, legacyJSON, 3)
+	unattributed := legacyJSON[2]
+	assert.Len(t, unattributed.Vulnerabilities, 1)
+	assert.Nil(t, unattributed.ProjectName)
+	require.NotNil(t, unattributed.TargetFile)
+	assert.Empty(t, *unattributed.TargetFile)
+	assert.Empty(t, unattributed.DisplayTargetFile)
+}
+
 func Test_RunTestWithResourcesByProject_KeepsAnIgnoreToTheProjectThatIgnoresIt(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
@@ -103,10 +141,10 @@ func Test_RunTestWithResourcesByProject_KeepsAnIgnoreToTheProjectThatIgnoresIt(t
 
 	legacyJSON, _, err := ostest.RunTestWithResourcesByProject(
 		sbomTestContext(t, ictx), ".", testClient, nil,
-		[]common.DepgraphWithIdentity{
+		common.ProjectDetailsOf([]common.DepgraphWithIdentity{
 			projectDepgraph(common.Identity{Type: "npm", Name: "proj-a"}, "proj-a/package-lock.json", 1),
 			projectDepgraph(common.Identity{Type: "npm", Name: "proj-b"}, "proj-b/package-lock.json", 1),
-		},
+		}),
 		orgID.String(), &testapi.TestConfiguration{},
 	)
 	require.NoError(t, err)
@@ -131,14 +169,14 @@ func Test_RunTestWithResourcesByProject_MatchesAProjectByItsTargetFileAndRuntime
 
 	legacyJSON, _, err := ostest.RunTestWithResourcesByProject(
 		sbomTestContext(t, ictx), ".", testClient, nil,
-		[]common.DepgraphWithIdentity{
+		common.ProjectDetailsOf([]common.DepgraphWithIdentity{
 			projectDepgraph(common.Identity{
 				Type:          "pip",
 				Name:          "app",
 				TargetFile:    "services/app/requirements.txt",
 				TargetRuntime: util.Ptr("3.11"),
 			}, "services/app/requirements.txt", 1),
-		},
+		}),
 		orgID.String(), &testapi.TestConfiguration{},
 	)
 	require.NoError(t, err)
@@ -173,10 +211,10 @@ func Test_RunTestWithResourcesByProject_SummarisesEachProjectForHumanReadableOut
 
 	_, outputData, err := ostest.RunTestWithResourcesByProject(
 		sbomTestContext(t, ictx), ".", testClient, nil,
-		[]common.DepgraphWithIdentity{
+		common.ProjectDetailsOf([]common.DepgraphWithIdentity{
 			projectDepgraph(common.Identity{Type: "npm", Name: "proj-a"}, "proj-a/package-lock.json", 2),
 			projectDepgraph(common.Identity{Type: "npm", Name: "proj-b"}, "proj-b/package-lock.json", 1),
-		},
+		}),
 		orgID.String(), &testapi.TestConfiguration{},
 	)
 	require.NoError(t, err)
@@ -228,10 +266,10 @@ func Test_RunTestWithResourcesByProject_ReadsEachProjectsOwnPolicy(t *testing.T)
 
 	legacyJSON, _, err := ostest.RunTestWithResourcesByProject(
 		sbomTestContext(t, ictx), scanRoot, testClient, nil,
-		[]common.DepgraphWithIdentity{
+		common.ProjectDetailsOf([]common.DepgraphWithIdentity{
 			projectDepgraph(common.Identity{Type: "npm", Name: "proj-a"}, "proj-a/package-lock.json", 1),
 			projectDepgraph(common.Identity{Type: "npm", Name: "proj-c"}, "proj-c/package-lock.json", 1),
-		},
+		}),
 		orgID.String(), &testapi.TestConfiguration{},
 	)
 	require.NoError(t, err)
@@ -259,7 +297,7 @@ func Test_RunTestWithResourcesByProject_ReportsThePackageManagerOfTheDepgraph(t 
 
 	legacyJSON, outputData, err := ostest.RunTestWithResourcesByProject(
 		sbomTestContext(t, ictx), ".", testClient, nil,
-		[]common.DepgraphWithIdentity{project},
+		common.ProjectDetailsOf([]common.DepgraphWithIdentity{project}),
 		orgID.String(), &testapi.TestConfiguration{},
 	)
 	require.NoError(t, err)

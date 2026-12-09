@@ -93,10 +93,10 @@ func testResultComponents(result testapi.TestResult) []testapi.TestComponent {
 	return *components
 }
 
-func projectsByComponentKey(depGraphs []common.DepgraphWithIdentity) map[string]common.DepgraphWithIdentity {
-	projects := make(map[string]common.DepgraphWithIdentity, len(depGraphs))
-	for _, dg := range depGraphs {
-		projects[projectComponentKey(dg.Identity)] = dg
+func projectsByComponentKey(details []common.ProjectDetails) map[string]common.ProjectDetails {
+	projects := make(map[string]common.ProjectDetails, len(details))
+	for _, project := range details {
+		projects[projectComponentKey(project.Identity)] = project
 	}
 	return projects
 }

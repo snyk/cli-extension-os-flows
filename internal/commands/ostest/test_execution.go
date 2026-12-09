@@ -119,24 +119,20 @@ func RunTestWithResourcesByComponent(
 }
 
 // RunTestWithResourcesByProject executes the test flow with the provided test resources and
-// reports one result per project in depGraphs.
+// reports one result per project in projects.
 func RunTestWithResourcesByProject(
 	ctx context.Context,
 	targetDir string,
 	testClient testapi.TestClient,
 	resources []testapi.TestResourceCreateItem,
-	depGraphs []common.DepgraphWithIdentity,
+	projects []common.ProjectDetails,
 	orgID string,
 	testConfig *testapi.TestConfiguration,
 ) ([]definitions.LegacyVulnerabilityResponse, []workflow.Data, error) {
-	identity := depGraphs[0].Identity
 	startParams := testapi.NewStartTestParamsFromResources(orgID, &resources, testConfig)
 	return runTestInternal(ctx, targetDir, testClient, startParams, &testTarget{
-		projectName:       identity.Name,
-		targetFile:        identity.TargetFile,
-		displayTargetFile: identity.TargetFile,
-		policyDir:         targetDir,
-		projects:          projectsByComponentKey(depGraphs),
+		policyDir: targetDir,
+		projects:  projectsByComponentKey(projects),
 	}, true)
 }
 
@@ -149,7 +145,7 @@ type testTarget struct {
 	targetFile        string
 	displayTargetFile string
 	policyDir         string
-	projects          map[string]common.DepgraphWithIdentity
+	projects          map[string]common.ProjectDetails
 }
 
 func runSingleTest(
@@ -245,7 +241,7 @@ func componentTargets(split []ComponentFindings, base *testTarget) []testTarget 
 		switch {
 		case isProject:
 			target.projectName = project.Identity.Name
-			target.packageManager = project.DepGraph.PkgManager.Name
+			target.packageManager = project.PackageManager
 			target.targetFile = project.Identity.TargetFile
 			target.displayTargetFile = cmp.Or(project.ManifestPath, project.Identity.TargetFile)
 			target.policyDir = common.ProjectPolicyDir(base.policyDir, target.displayTargetFile)
@@ -261,7 +257,7 @@ func componentTargets(split []ComponentFindings, base *testTarget) []testTarget 
 		}
 
 		if isProject {
-			target.depCount = max(0, len(project.DepGraph.Pkgs)-1)
+			target.depCount = project.DependencyCount
 		} else if len(split) > 1 {
 			target.depCount = 0
 		}

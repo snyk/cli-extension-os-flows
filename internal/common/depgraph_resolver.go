@@ -35,6 +35,28 @@ type DepgraphWithIdentity struct {
 	ManifestPath string             `json:"manifestPath,omitempty"`
 }
 
+// ProjectDetails holds the facts a test reports about a project, taken from its dependency graph.
+type ProjectDetails struct {
+	Identity        Identity
+	ManifestPath    string
+	PackageManager  string
+	DependencyCount int
+}
+
+// ProjectDetailsOf returns the details of each project in depGraphs, in the same order.
+func ProjectDetailsOf(depGraphs []DepgraphWithIdentity) []ProjectDetails {
+	details := make([]ProjectDetails, 0, len(depGraphs))
+	for _, dg := range depGraphs {
+		details = append(details, ProjectDetails{
+			Identity:        dg.Identity,
+			ManifestPath:    dg.ManifestPath,
+			PackageManager:  dg.DepGraph.PkgManager.Name,
+			DependencyCount: max(0, len(dg.DepGraph.Pkgs)-1),
+		})
+	}
+	return details
+}
+
 // BuildDepgraphWithIdentity pairs a resolved dependency graph with its project identity and manifest path.
 func BuildDepgraphWithIdentity(cfg configuration.Configuration, inputDir string, res *ecosystems.SCAResult) DepgraphWithIdentity {
 	return DepgraphWithIdentity{

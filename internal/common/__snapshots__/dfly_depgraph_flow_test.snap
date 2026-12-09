@@ -86,7 +86,7 @@
 [Test_RunDflyDepgraphFlow_JSON - 1]
 {
  "dependencyCount": 0,
- "displayTargetFile": "proj/package.json",
+ "displayTargetFile": "",
  "filesystemPolicy": false,
  "filtered": {
   "ignore": [],
@@ -126,7 +126,7 @@
   }
  },
  "summary": "1 vulnerable dependency path",
- "targetFile": "proj/package.json",
+ "targetFile": "",
  "uniqueCount": 1,
  "vulnerabilities": [
   {
@@ -328,7 +328,7 @@
 [Test_RunDflyDepgraphFlow_HumanReadable - 3]
 {
  "dependencyCount": 0,
- "displayTargetFile": "proj/package.json",
+ "displayTargetFile": "",
  "packageManager": "",
  "projectName": "",
  "summary": {

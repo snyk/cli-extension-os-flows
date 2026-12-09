@@ -225,7 +225,7 @@ func Test_RunDflyDepgraphFlow_WhenSomeManifestsFailToResolve_ThenWarnsAboutThem(
 		warnings)
 }
 
-func Test_RunDflyDepgraphFlow_GivesTheTestRunnerTheResolvedDepgraphs(t *testing.T) {
+func Test_RunDflyDepgraphFlow_GivesTheTestRunnerTheResolvedProjects(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
@@ -241,12 +241,12 @@ func Test_RunDflyDepgraphFlow_GivesTheTestRunnerTheResolvedDepgraphs(t *testing.
 	ctx = cmdctx.WithProgressBar(ctx, &dflyNopProgressBar)
 	ctx = cmdctx.WithConfig(ctx, mockIctx.GetConfiguration())
 
-	var received []common.DepgraphWithIdentity
+	var received []common.ProjectDetails
 	runTest := func(
 		_ context.Context, _ string, _ testapi.TestClient, _ []testapi.TestResourceCreateItem,
-		depGraphs []common.DepgraphWithIdentity, _ string, _ *testapi.TestConfiguration,
+		projects []common.ProjectDetails, _ string, _ *testapi.TestConfiguration,
 	) ([]definitions.LegacyVulnerabilityResponse, []workflow.Data, error) {
-		received = depGraphs
+		received = projects
 		return nil, nil, nil
 	}
 
@@ -257,7 +257,44 @@ func Test_RunDflyDepgraphFlow_GivesTheTestRunnerTheResolvedDepgraphs(t *testing.
 	)
 	require.NoError(t, err)
 
-	assert.Equal(t, resolved, received)
+	assert.Equal(t, common.ProjectDetailsOf(resolved), received)
+}
+
+func Test_RunDflyDepgraphTest_DoesNotNameTheTestAfterOneOfItsDepgraphs(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockIctx := setupDflyInvocationContext(t, ctrl, true)
+	first := dflySinglePkgDepgraph()
+	first.Identity = common.Identity{Type: "npm", Name: "first", TargetFile: "first/package.json"}
+	second := dflySinglePkgDepgraph()
+	second.Identity = common.Identity{Type: "npm", Name: "second", TargetFile: "second/package.json"}
+
+	ctx := t.Context()
+	ctx = cmdctx.WithIctx(ctx, mockIctx)
+	ctx = cmdctx.WithLogger(ctx, &dflyNopLogger)
+	ctx = cmdctx.WithProgressBar(ctx, &dflyNopProgressBar)
+	ctx = cmdctx.WithConfig(ctx, mockIctx.GetConfiguration())
+
+	var projectName, targetFile, displayTargetFile string
+	runTest := func(
+		_ context.Context, _ string, _ testapi.TestClient, _ []testapi.TestResourceCreateItem,
+		name, _ string, _ int, file, displayFile, _ string, _ *testapi.TestConfiguration,
+	) (*definitions.LegacyVulnerabilityResponse, []workflow.Data, error) {
+		projectName, targetFile, displayTargetFile = name, file, displayFile
+		return nil, nil, nil
+	}
+
+	_, _, err := common.RunDflyDepgraphTest(
+		ctx, ".", []common.DepgraphWithIdentity{first, second},
+		common.FlowClients{FileUploadClient: fileupload.NewFakeClient()},
+		uuid.New(), nil, nil, runTest,
+	)
+	require.NoError(t, err)
+
+	assert.Empty(t, projectName)
+	assert.Empty(t, targetFile)
+	assert.Empty(t, displayTargetFile)
 }
 
 func Test_RunDflyDepgraphFlow_UploadingDepgraphsFail(t *testing.T) {
