@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -36,6 +37,7 @@ import (
 	"github.com/snyk/cli-extension-os-flows/internal/commands/ostest"
 	"github.com/snyk/cli-extension-os-flows/internal/common"
 	"github.com/snyk/cli-extension-os-flows/internal/deeproxy"
+	"github.com/snyk/cli-extension-os-flows/internal/legacy/definitions"
 	"github.com/snyk/cli-extension-os-flows/internal/outputworkflow"
 	"github.com/snyk/cli-extension-os-flows/internal/util"
 	"github.com/snyk/cli-extension-os-flows/pkg/flags"
@@ -45,6 +47,7 @@ var (
 	dflyNopLogger      = zerolog.Nop()
 	dflyNopProgressBar = nopProgressBar{}
 	dflyIDRgxp         = regexp.MustCompile(`\s*,?"id"\s*:\s*"[^"]*"?`)
+	dflyComponentKey   = "npm:proj/package.json"
 )
 
 func Test_RunDflyDepgraphFlow_JSON(t *testing.T) {
@@ -58,6 +61,7 @@ func Test_RunDflyDepgraphFlow_JSON(t *testing.T) {
 	fdr := common.NewFakeDepgraphResolver([]common.DepgraphWithIdentity{
 		{
 			Identity: common.Identity{
+				Type:       "npm",
 				TargetFile: "proj/package.json",
 			},
 			DepGraph: &depgraph.DepGraph{
@@ -124,6 +128,7 @@ func Test_RunDflyDepgraphFlow_HumanReadable(t *testing.T) {
 	fdr := common.NewFakeDepgraphResolver([]common.DepgraphWithIdentity{
 		{
 			Identity: common.Identity{
+				Type:       "npm",
 				TargetFile: "proj/package.json",
 			},
 			DepGraph: &depgraph.DepGraph{
@@ -183,6 +188,116 @@ func Test_RunDflyDepgraphFlow_HumanReadable(t *testing.T) {
 
 	testResult := ufm.GetTestResultsFromWorkflowData(outputData[3])
 	require.Len(t, testResult, 1)
+}
+
+func Test_RunDflyDepgraphFlow_WhenSomeManifestsFailToResolve_ThenWarnsAboutThem(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockIctx := setupDflyInvocationContext(t, ctrl, false)
+	mockTestClient, _ := setupDflyCapturingTestClient(ctrl)
+	fdr := common.NewFakeDepgraphResolverWithFailures(
+		[]common.DepgraphWithIdentity{dflySinglePkgDepgraph()},
+		[]common.FailedProjectError{{TargetFile: "/repo/go.mod", Err: errors.New("go: inconsistent vendoring")}},
+	)
+
+	ctx := t.Context()
+	ctx = cmdctx.WithIctx(ctx, mockIctx)
+	ctx = cmdctx.WithLogger(ctx, &dflyNopLogger)
+	ctx = cmdctx.WithProgressBar(ctx, &dflyNopProgressBar)
+	ctx = cmdctx.WithConfig(ctx, mockIctx.GetConfiguration())
+
+	var err error
+	warnings := captureStderr(t, func() {
+		_, _, err = common.RunDflyDepgraphFlow(
+			ctx,
+			".",
+			fdr,
+			common.FlowClients{FileUploadClient: fileupload.NewFakeClient(), TestClient: mockTestClient},
+			uuid.New(),
+			nil,
+			nil,
+			ostest.RunTestWithResources,
+		)
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t,
+		"/repo/go.mod:\n  go: inconsistent vendoring\n"+
+			"✗ 1/2 potential projects failed to get dependencies.\n",
+		warnings)
+}
+
+func Test_RunDflyDepgraphFlow_GivesTheTestRunnerTheResolvedProjects(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockIctx := setupDflyInvocationContext(t, ctrl, true)
+	second := dflySinglePkgDepgraph()
+	second.Identity = common.Identity{Type: "npm", Name: "other"}
+	resolved := []common.DepgraphWithIdentity{dflySinglePkgDepgraph(), second}
+	fdr := common.NewFakeDepgraphResolver(resolved, nil)
+
+	ctx := t.Context()
+	ctx = cmdctx.WithIctx(ctx, mockIctx)
+	ctx = cmdctx.WithLogger(ctx, &dflyNopLogger)
+	ctx = cmdctx.WithProgressBar(ctx, &dflyNopProgressBar)
+	ctx = cmdctx.WithConfig(ctx, mockIctx.GetConfiguration())
+
+	var received []common.ProjectDetails
+	runTest := func(
+		_ context.Context, _ string, _ testapi.TestClient, _ []testapi.TestResourceCreateItem,
+		projects []common.ProjectDetails, _ string, _ *testapi.TestConfiguration,
+	) ([]definitions.LegacyVulnerabilityResponse, []workflow.Data, error) {
+		received = projects
+		return nil, nil, nil
+	}
+
+	_, _, err := common.RunDflyDepgraphFlow(
+		ctx, ".", fdr,
+		common.FlowClients{FileUploadClient: fileupload.NewFakeClient()},
+		uuid.New(), nil, nil, runTest,
+	)
+	require.NoError(t, err)
+
+	assert.Equal(t, common.ProjectDetailsOf(resolved), received)
+}
+
+func Test_RunDflyDepgraphTest_DoesNotNameTheTestAfterOneOfItsDepgraphs(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockIctx := setupDflyInvocationContext(t, ctrl, true)
+	first := dflySinglePkgDepgraph()
+	first.Identity = common.Identity{Type: "npm", Name: "first", TargetFile: "first/package.json"}
+	second := dflySinglePkgDepgraph()
+	second.Identity = common.Identity{Type: "npm", Name: "second", TargetFile: "second/package.json"}
+
+	ctx := t.Context()
+	ctx = cmdctx.WithIctx(ctx, mockIctx)
+	ctx = cmdctx.WithLogger(ctx, &dflyNopLogger)
+	ctx = cmdctx.WithProgressBar(ctx, &dflyNopProgressBar)
+	ctx = cmdctx.WithConfig(ctx, mockIctx.GetConfiguration())
+
+	var projectName, targetFile, displayTargetFile string
+	runTest := func(
+		_ context.Context, _ string, _ testapi.TestClient, _ []testapi.TestResourceCreateItem,
+		name, _ string, _ int, file, displayFile, _ string, _ *testapi.TestConfiguration,
+	) (*definitions.LegacyVulnerabilityResponse, []workflow.Data, error) {
+		projectName, targetFile, displayTargetFile = name, file, displayFile
+		return nil, nil, nil
+	}
+
+	_, _, err := common.RunDflyDepgraphTest(
+		ctx, ".", []common.DepgraphWithIdentity{first, second},
+		common.FlowClients{FileUploadClient: fileupload.NewFakeClient()},
+		uuid.New(), nil, nil, runTest,
+	)
+	require.NoError(t, err)
+
+	assert.Empty(t, projectName)
+	assert.Empty(t, targetFile)
+	assert.Empty(t, displayTargetFile)
 }
 
 func Test_RunDflyDepgraphFlow_UploadingDepgraphsFail(t *testing.T) {
@@ -906,19 +1021,46 @@ func (f *failingPolicyFileUpload) CreateRevisionFromChan(ctx context.Context, pa
 }
 
 func newDflySinglePkgResolver() common.DepgraphResolver {
-	return common.NewFakeDepgraphResolver([]common.DepgraphWithIdentity{
-		{
-			Identity: common.Identity{TargetFile: "proj/package.json"},
-			DepGraph: &depgraph.DepGraph{
-				SchemaVersion: "1.2.0",
-				PkgManager:    depgraph.PkgManager{Name: "npm"},
-				Pkgs: []depgraph.Pkg{
-					{ID: "proj@1.0.0", Info: depgraph.PkgInfo{Name: "proj", Version: "1.0.0"}},
-				},
-				Graph: depgraph.Graph{RootNodeID: "root"},
+	return common.NewFakeDepgraphResolver([]common.DepgraphWithIdentity{dflySinglePkgDepgraph()}, nil)
+}
+
+func dflySinglePkgDepgraph() common.DepgraphWithIdentity {
+	return common.DepgraphWithIdentity{
+		Identity: common.Identity{TargetFile: "proj/package.json"},
+		DepGraph: &depgraph.DepGraph{
+			SchemaVersion: "1.2.0",
+			PkgManager:    depgraph.PkgManager{Name: "npm"},
+			Pkgs: []depgraph.Pkg{
+				{ID: "proj@1.0.0", Info: depgraph.PkgInfo{Name: "proj", Version: "1.0.0"}},
 			},
+			Graph: depgraph.Graph{RootNodeID: "root"},
 		},
-	}, nil)
+	}
+}
+
+func captureStderr(t *testing.T, run func()) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	require.NoError(t, err)
+
+	original := os.Stderr
+	os.Stderr = w
+	defer func() { os.Stderr = original }()
+
+	output := make(chan string, 1)
+	go func() {
+		captured, readErr := io.ReadAll(r)
+		if readErr != nil {
+			captured = append(captured, readErr.Error()...)
+		}
+		output <- string(captured)
+	}()
+
+	run()
+	require.NoError(t, w.Close())
+	captured := <-output
+	require.NoError(t, r.Close())
+	return captured
 }
 
 func setupDflyCapturingTestClient(ctrl *gomock.Controller) (*gafclientmocks.MockTestClient, *testapi.StartTestParams) {
@@ -1063,7 +1205,9 @@ func setupDflyTestClient(t *testing.T, ctrl *gomock.Controller) *gafclientmocks.
 	mockTestResult.EXPECT().Get(testapi.TestResultRawSummary).Return(&testapi.FindingSummary{}).AnyTimes()
 	mockTestResult.EXPECT().Get(testapi.TestResultTestFacts).Return(nil).AnyTimes()
 	mockTestResult.EXPECT().Get(testapi.TestResultMetadata).Return(make(map[string]interface{})).AnyTimes()
-	mockTestResult.EXPECT().Get(testapi.TestResultComponents).Return(&[]testapi.TestComponent{}).AnyTimes()
+	mockTestResult.EXPECT().Get(testapi.TestResultComponents).Return(&[]testapi.TestComponent{
+		{Key: dflyComponentKey, ScanType: testapi.FindingTypeSca},
+	}).AnyTimes()
 
 	mockTestHandle := gafclientmocks.NewMockTestHandle(ctrl)
 	mockTestHandle.EXPECT().Wait(gomock.Any()).Return(nil).Times(1)
@@ -1136,6 +1280,7 @@ func dflyAFinding(t *testing.T) testapi.FindingData {
 
 	findingAttrs := testapi.FindingAttributes{
 		CauseOfFailure: false,
+		ComponentKey:   util.Ptr(dflyComponentKey),
 		Description:    "Test vulnerability description",
 		Evidence:       []testapi.Evidence{reachEv, depPathEv},
 		FindingType:    testapi.FindingTypeSca,

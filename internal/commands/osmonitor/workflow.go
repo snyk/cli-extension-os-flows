@@ -48,7 +48,7 @@ func RegisterWorkflows(e workflow.Engine) error {
 		// Reachability FF.
 		constants.FeatureFlagReachabilityForCLI: "reachabilityForCli",
 		// Dragonfly rollout FF.
-		constants.FeatureFlagDlfyCLIRollout: "rollout-dfly-os-cli",
+		constants.FeatureFlagDlfyCLIRollout: constants.DflyCLIRolloutFlagName,
 		// SBOM support FFs.
 		constants.FeatureFlagShowMavenBuildScope: constants.ShowMavenBuildScope,
 		constants.FeatureFlagShowNpmScope:        constants.ShowNpmScope,

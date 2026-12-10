@@ -67,7 +67,7 @@ func RegisterWorkflows(e workflow.Engine) error {
 		// uv support FF.
 		constants.FeatureFlagUvCLI: "enableUvCLI",
 		// Dragonfly rollout FF.
-		constants.FeatureFlagDlfyCLIRollout: "rollout-dfly-os-cli",
+		constants.FeatureFlagDlfyCLIRollout: constants.DflyCLIRolloutFlagName,
 		// Gates `snyk sbom test --report` (the successor to `sbom monitor`).
 		constants.FeatureFlagDflySbomMonitor: "rollout-dfly-sbom-monitor",
 		// SBOM support FF.

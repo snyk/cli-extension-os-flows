@@ -36,6 +36,9 @@ const ShowNpmScope = "show-npm-scope"
 // FeatureFlagDlfyCLIRollout is used to rollout the CLI flow to the dragonfly stack.
 const FeatureFlagDlfyCLIRollout = "internal_snyk_cli_rollout_dfly_os_cli"
 
+// DflyCLIRolloutFlagName is the feature flag name for the dragonfly CLI rollout.
+const DflyCLIRolloutFlagName = "rollout-dfly-os-cli-v2"
+
 // FeatureFlagDflySbomMonitor is used to rollout the SBOM monitor flow to the dragonfly stack.
 const FeatureFlagDflySbomMonitor = "internal_snyk_cli_rollout_dfly_sbom_monitor"
 

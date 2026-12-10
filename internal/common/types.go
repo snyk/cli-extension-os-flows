@@ -30,10 +30,10 @@ type ReachabilityOpts struct {
 	SourceDir string
 }
 
-// RunTestWithResourcesFunc is the function signature for executing a test
+// RunMonitorTestWithResourcesFunc is the function signature for executing a test
 // against the test API using uploaded resources. It decouples the dragonfly
 // flow from the concrete test execution implementation.
-type RunTestWithResourcesFunc func(
+type RunMonitorTestWithResourcesFunc func(
 	ctx context.Context,
 	targetDir string,
 	testClient testapi.TestClient,
@@ -59,6 +59,18 @@ type RunTestWithResourcesByComponentFunc func(
 	depCount int,
 	targetFile string,
 	displayTargetFile string,
+	orgID string,
+	testConfig *testapi.TestConfiguration,
+) ([]definitions.LegacyVulnerabilityResponse, []workflow.Data, error)
+
+// RunTestWithResourcesFunc executes a test using uploaded resources and
+// reports one result per project, described by the details of the projects that were uploaded.
+type RunTestWithResourcesFunc func(
+	ctx context.Context,
+	targetDir string,
+	testClient testapi.TestClient,
+	resources []testapi.TestResourceCreateItem,
+	projects []ProjectDetails,
 	orgID string,
 	testConfig *testapi.TestConfiguration,
 ) ([]definitions.LegacyVulnerabilityResponse, []workflow.Data, error)

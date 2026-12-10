@@ -7,6 +7,7 @@ import (
 
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/identity"
+	"github.com/snyk/dep-graph/go/pkg/depgraph"
 	"github.com/snyk/go-application-framework/pkg/configuration"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -177,5 +178,33 @@ func TestBuildDepgraphWithIdentity(t *testing.T) {
 		})
 
 		assert.Equal(t, "Package.swift", dg.ManifestPath)
+	})
+}
+
+func TestProjectDetailsOf(t *testing.T) {
+	t.Run("takes the package manager and dependency count from the dependency graph", func(t *testing.T) {
+		projectIdentity := common.Identity{Type: "npm", Name: "app", TargetFile: "package.json", TargetRuntime: util.Ptr("20")}
+		details := common.ProjectDetailsOf([]common.DepgraphWithIdentity{{
+			Identity:     projectIdentity,
+			ManifestPath: "app/package.json",
+			DepGraph: &depgraph.DepGraph{
+				PkgManager: depgraph.PkgManager{Name: "yarn"},
+				Pkgs:       []depgraph.Pkg{{ID: "app@1.0.0"}, {ID: "a@1.0.0"}, {ID: "b@1.0.0"}},
+			},
+		}})
+
+		assert.Equal(t, []common.ProjectDetails{{
+			Identity:        projectIdentity,
+			ManifestPath:    "app/package.json",
+			PackageManager:  "yarn",
+			DependencyCount: 2,
+		}}, details)
+	})
+
+	t.Run("counts no dependencies for a dependency graph without packages", func(t *testing.T) {
+		details := common.ProjectDetailsOf([]common.DepgraphWithIdentity{{DepGraph: &depgraph.DepGraph{}}})
+
+		require.Len(t, details, 1)
+		assert.Equal(t, 0, details[0].DependencyCount)
 	})
 }

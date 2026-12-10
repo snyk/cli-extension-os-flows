@@ -1,7 +1,11 @@
 package osmonitor_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"io"
+	"os"
 	"testing"
 	"time"
 
@@ -17,12 +21,14 @@ import (
 	"github.com/snyk/go-application-framework/pkg/configuration"
 	"github.com/snyk/go-application-framework/pkg/mocks"
 	"github.com/snyk/go-application-framework/pkg/utils"
+	"github.com/snyk/go-application-framework/pkg/workflow"
 	"github.com/stretchr/testify/require"
 
 	"github.com/snyk/cli-extension-os-flows/internal/commands/cmdctx"
 	"github.com/snyk/cli-extension-os-flows/internal/common"
 	"github.com/snyk/cli-extension-os-flows/internal/errors"
 	"github.com/snyk/cli-extension-os-flows/internal/instrumentation"
+	"github.com/snyk/cli-extension-os-flows/internal/outputworkflow"
 )
 
 var (
@@ -45,6 +51,15 @@ func initGitRepo(t *testing.T, remoteURL string) string {
 	}
 
 	return dir
+}
+
+type resolverPerInputDir map[string]common.DepgraphResolver
+
+func (r resolverPerInputDir) GetDepGraphsWithIdentity(
+	ictx workflow.InvocationContext,
+	inputDir string,
+) ([]common.DepgraphWithIdentity, []common.FailedProjectError, error) {
+	return r[inputDir].GetDepGraphsWithIdentity(ictx, inputDir)
 }
 
 func createMockEngine(ctrl *gomock.Controller) *mocks.MockEngine {
@@ -232,6 +247,45 @@ func setupDflyTestFixture(t *testing.T, ctrl *gomock.Controller) (ctx context.Co
 	ctx = cmdctx.WithInstrumentation(ctx, noopInst)
 
 	return ctx, orgID, cfg
+}
+
+func setupDflyJSONTestFixture(t *testing.T, ctrl *gomock.Controller) (ctx context.Context, orgID uuid.UUID) {
+	t.Helper()
+	ctx, orgID, cfg := setupDflyTestFixture(t, ctrl)
+	cfg.Set(outputworkflow.OutputConfigKeyJSON, true)
+	cfg.Set(configuration.ORGANIZATION_SLUG, "some-org")
+	cfg.Set(configuration.API_URL, "https://api.snyk.io")
+	return ctx, orgID
+}
+
+func jsonString(t *testing.T, s string) string {
+	t.Helper()
+	encoded, err := json.Marshal(s)
+	require.NoError(t, err)
+	return string(encoded)
+}
+
+func captureStdout(t *testing.T, run func()) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	require.NoError(t, err)
+
+	original := os.Stdout
+	os.Stdout = w
+	defer func() { os.Stdout = original }()
+
+	output := make(chan string, 1)
+	go func() {
+		var buf bytes.Buffer
+		if _, copyErr := io.Copy(&buf, r); copyErr != nil {
+			buf.WriteString(copyErr.Error())
+		}
+		output <- buf.String()
+	}()
+
+	run()
+	require.NoError(t, w.Close())
+	return <-output
 }
 
 func setupCapturingTestClient(ctrl *gomock.Controller) (client *gafclientmocks.MockTestClient, getConfig func() *testapi.TestConfiguration) {
