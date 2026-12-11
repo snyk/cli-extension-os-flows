@@ -257,7 +257,7 @@ func TestValidateFlagValues_JsonFileOutput_NonEmptyWhenSet(t *testing.T) {
 		err := validation.ValidateFlagValues(cfg, validation.CommandTest)
 		require.Error(t, err)
 		assertCatalogError(t, err, catalogErrorCodeEmptyFlagOption, catalogTitleEmptyFlagOption,
-			"Empty --json-file-output argument. Did you mean --file=path/to/output-file.json ?")
+			"Empty --json-file-output argument. Did you mean --json-file-output=path/to/output-file.json ?")
 	})
 
 	t.Run("error when json-file-output set to BareFlag sentinel (bare --json-file-output)", func(t *testing.T) {
@@ -267,7 +267,7 @@ func TestValidateFlagValues_JsonFileOutput_NonEmptyWhenSet(t *testing.T) {
 		err := validation.ValidateFlagValues(cfg, validation.CommandTest)
 		require.Error(t, err)
 		assertCatalogError(t, err, catalogErrorCodeEmptyFlagOption, catalogTitleEmptyFlagOption,
-			"Empty --json-file-output argument. Did you mean --file=path/to/output-file.json ?")
+			"Empty --json-file-output argument. Did you mean --json-file-output=path/to/output-file.json ?")
 	})
 }
 
@@ -289,7 +289,7 @@ func TestValidateFlagValues_SarifFileOutput_NonEmptyWhenSet(t *testing.T) {
 		err := validation.ValidateFlagValues(cfg, validation.CommandTest)
 		require.Error(t, err)
 		assertCatalogError(t, err, catalogErrorCodeEmptyFlagOption, catalogTitleEmptyFlagOption,
-			"Empty --sarif-file-output argument. Did you mean --file=path/to/output-file.json ?")
+			"Empty --sarif-file-output argument. Did you mean --sarif-file-output=path/to/output-file.sarif ?")
 	})
 
 	t.Run("error when sarif-file-output set to BareFlag sentinel (bare --sarif-file-output)", func(t *testing.T) {
@@ -299,7 +299,7 @@ func TestValidateFlagValues_SarifFileOutput_NonEmptyWhenSet(t *testing.T) {
 		err := validation.ValidateFlagValues(cfg, validation.CommandTest)
 		require.Error(t, err)
 		assertCatalogError(t, err, catalogErrorCodeEmptyFlagOption, catalogTitleEmptyFlagOption,
-			"Empty --sarif-file-output argument. Did you mean --file=path/to/output-file.json ?")
+			"Empty --sarif-file-output argument. Did you mean --sarif-file-output=path/to/output-file.sarif ?")
 	})
 }
 
