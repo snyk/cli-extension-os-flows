@@ -201,6 +201,65 @@ func TestMavenPluginFlags_BindIntoConfig(t *testing.T) {
 	}
 }
 
+// TestSwiftCleanupBuildDirFlag_BindsIntoConfig pins SCAS-1092. cli-extension-dep-graph
+// forwards --swift-cleanup-build-dir=false to the legacy CLI only when this flag set
+// registers the flag, so an unregistered flag silently drops the opt-out.
+func TestSwiftCleanupBuildDirFlag_BindsIntoConfig(t *testing.T) {
+	flagSets := []struct {
+		name     string
+		createFn func() *pflag.FlagSet
+	}{
+		{
+			name:     "OSTestFlagSet",
+			createFn: flags.OSTestFlagSet,
+		},
+		{
+			name:     "OSMonitorFlagSet",
+			createFn: flags.OSMonitorFlagSet,
+		},
+	}
+
+	testCases := []struct {
+		name     string
+		args     []string
+		expected string
+	}{
+		{
+			name:     "no flag provided - empty, plugin default applies",
+			args:     []string{},
+			expected: "",
+		},
+		{
+			name:     "flag without value - true",
+			args:     []string{"--swift-cleanup-build-dir"},
+			expected: "true",
+		},
+		{
+			name:     "flag with explicit false",
+			args:     []string{"--swift-cleanup-build-dir=false"},
+			expected: "false",
+		},
+	}
+
+	for _, fs := range flagSets {
+		t.Run(fs.name, func(t *testing.T) {
+			for _, tt := range testCases {
+				t.Run(tt.name, func(t *testing.T) {
+					flagSet := fs.createFn()
+					require.NotNil(t, flagSet.Lookup(flags.FlagSwiftCleanupBuildDir),
+						"--%s should be registered on %s", flags.FlagSwiftCleanupBuildDir, fs.name)
+					require.NoError(t, flagSet.Parse(tt.args), "flag parsing should not fail")
+
+					cfg := configuration.New()
+					require.NoError(t, cfg.AddFlagSet(flagSet))
+
+					assert.Equal(t, tt.expected, cfg.GetString(flags.FlagSwiftCleanupBuildDir))
+				})
+			}
+		})
+	}
+}
+
 // TestPythonSkipUnresolvedFlag_ReachesLegacyCLI pins OSF-641. Nothing in this
 // extension reads --skip-unresolved: cli-extension-dep-graph's legacy plugin
 // copies it from this flag set's values into the legacy CLI argv, and leaves
