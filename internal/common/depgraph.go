@@ -48,8 +48,8 @@ type RawDepGraphWithMeta struct {
 
 // GetDepGraph retrieves the dependency graph for the given invocation context.
 //
-// Priority: uv handling (uv.lock + FeatureFlagUvCLI) takes precedence over the unified-test-api
-// orchestrator path so that uv repos keep their SBOM-resolution behavior as the unified FF rolls out.
+// A uv.lock with the uv feature flag on, or the unified-test-api rollout, resolves through the
+// ecosystems orchestrator. Otherwise the depgraph workflow resolves it.
 func GetDepGraph(ictx workflow.InvocationContext, inputDir string) ([]RawDepGraphWithMeta, error) {
 	config := ictx.GetConfiguration()
 	logger := ictx.GetEnhancedLogger()
@@ -58,15 +58,14 @@ func GetDepGraph(ictx workflow.InvocationContext, inputDir string) ([]RawDepGrap
 	allProjects := config.GetBool(flags.FlagAllProjects)
 	fileFlag := config.GetString(flags.FlagFile)
 
-	// FeatureFlagUvCLI is only looked up when uv.lock is present, matching the prior cascading check.
-	uvLockExists := uvutils.HasUvLockFile(inputDir, fileFlag, allProjects, logger)
-	useUv := uvLockExists && config.GetBool(constants.FeatureFlagUvCLI)
+	// FeatureFlagUvCLI is only looked up when uv.lock is present.
+	useUv := uvutils.HasUvLockFile(inputDir, fileFlag, allProjects, logger) && config.GetBool(constants.FeatureFlagUvCLI)
 
-	if !useUv && UseUnifiedTestAPI(config) {
+	if useUv || UseUnifiedTestAPI(config) {
 		logger.Info().Msgf("Using unifed scanners")
 		return resolveViaOrchestrator(ictx, inputDir, errFactory)
 	}
-	return resolveViaWorkflow(ictx, inputDir, useUv, uvLockExists, errFactory)
+	return resolveViaWorkflow(ictx, inputDir, errFactory)
 }
 
 func resolveViaOrchestrator(
@@ -85,23 +84,14 @@ func resolveViaOrchestrator(
 func resolveViaWorkflow(
 	ictx workflow.InvocationContext,
 	inputDir string,
-	useUv, uvLockExists bool,
 	errFactory *errors.ErrorFactory,
 ) ([]RawDepGraphWithMeta, error) {
 	engine := ictx.GetEngine()
 	config := ictx.GetConfiguration()
 	logger := ictx.GetEnhancedLogger()
 
+	logger.Info().Msg("Invoking depgraph workflow")
 	depGraphConfig := config.Clone()
-	switch {
-	case useUv:
-		logger.Info().Msg("uv support enabled and uv.lock found, using SBOM resolution in depgraph workflow")
-		depGraphConfig.Set("use-sbom-resolution", true)
-	case uvLockExists:
-		logger.Info().Msg("uv.lock found but uv feature flag disabled, using standard depgraph workflow")
-	default:
-		logger.Info().Msg("Invoking depgraph workflow")
-	}
 
 	// Overriding the INPUT_DIRECTORY flag which the depgraph workflow will use to extract the depgraphs.
 	depGraphConfig.Set(configuration.INPUT_DIRECTORY, inputDir)

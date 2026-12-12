@@ -334,24 +334,17 @@ func TestOSWorkflow_FlagCombinations(t *testing.T) {
 			expectedError: "Reachability settings not enabled",
 		},
 		{
-			name: "uv test flow enabled with uv.lock file should use depgraph workflow with SBOM resolution",
+			name: "uv test flow enabled with uv.lock file should resolve through the orchestrator, not the depgraph workflow",
 			setup: func(config configuration.Configuration, mockEngine *mocks.MockEngine) {
-				// Create temp directory with uv.lock file
 				tempDir := util.CreateTempDirWithUvLock(t)
 				config.Set(configuration.INPUT_DIRECTORY, []string{tempDir})
+				config.Set(configuration.RAW_CMD_ARGS, []string{"snyk", "test"})
 				config.Set(constants.FeatureFlagUvCLI, true)
 				mockEngine.EXPECT().
 					InvokeWithConfig(common.DepGraphWorkflowID, gomock.Any()).
-					DoAndReturn(func(_ workflow.Identifier, cfg configuration.Configuration) ([]workflow.Data, error) {
-						// Verify that use-sbom-resolution flag is set
-						if !cfg.GetBool("use-sbom-resolution") {
-							return nil, fmt.Errorf("Expected use-sbom-resolution flag to be set")
-						}
-						return nil, assert.AnError
-					}).
-					Times(1)
+					Times(0)
 			},
-			expectedError: "failed to get dependency graph",
+			expectedError: "failed to resolve depgraph for uv.lock",
 		},
 		{
 			name: "uv test flow enabled without uv.lock file should fall back to legacy flow",
@@ -429,12 +422,12 @@ func TestOSWorkflow_FlagCombinations(t *testing.T) {
 				// Explicitly disable the test shim FF
 				config.Set(constants.FeatureFlagUseTestShimForOSCliTest, false)
 				// uv support should override, still use new flow
+				config.Set(configuration.RAW_CMD_ARGS, []string{"snyk", "test"})
 				mockEngine.EXPECT().
 					InvokeWithConfig(common.DepGraphWorkflowID, gomock.Any()).
-					Return(nil, assert.AnError).
-					Times(1)
+					Times(0)
 			},
-			expectedError: "failed to get dependency graph",
+			expectedError: "failed to resolve depgraph for uv.lock",
 		},
 		{
 			name: "useTestShimForOSCliTest FF enabled WITH --unmanaged flag, expects legacy flow (RequiresLegacy takes precedence)",
