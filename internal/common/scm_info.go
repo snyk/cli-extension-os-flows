@@ -16,14 +16,14 @@ type ScmInfo struct {
 // Both lookups are best-effort: failures are logged at Debug level and never propagated.
 // Returns nil when no remote URL can be determined (no override and git lookup fails).
 func ResolveScmInfo(inputDir, remoteURLOverride string, logger *zerolog.Logger) *ScmInfo {
-	remoteURL := remoteURLOverride
+	remoteURL := git.StripSchemeCredentials(remoteURLOverride)
 	if remoteURL == "" {
 		detected, err := git.GetRemoteUrl(inputDir)
 		if err != nil {
 			logger.Debug().Err(err).Msg("Could not resolve git remote URL, proceeding without SCM context")
 			return nil
 		}
-		remoteURL = detected
+		remoteURL = git.StripSchemeCredentials(detected)
 	}
 
 	branch, err := git.BranchNameFromDir(inputDir)
