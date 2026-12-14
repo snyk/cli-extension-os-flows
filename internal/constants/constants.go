@@ -46,7 +46,7 @@ const FeatureFlagDflySbomMonitor = "internal_snyk_cli_rollout_dfly_sbom_monitor"
 const FeatureFlagEnableSbomMonitor = "internal_snyk_cli_enable_sbom_monitor"
 
 // FeatureFlagOptOutUnifiedTestAPIRollout is a registry group/org flag that opts a customer
-// out of the `unified-test-api-os-cli` rollout, keeping them on the legacy `snyk test` path.
+// out of the `unified-test-api-os-cli-v2` rollout, keeping them on the legacy `snyk test` path.
 const FeatureFlagOptOutUnifiedTestAPIRollout = "internal_snyk_cli_opt_out_unified_test_api_rollout"
 
 // UploadingSourceCodeMessage is the message that's being rendered in the UI spinner while
