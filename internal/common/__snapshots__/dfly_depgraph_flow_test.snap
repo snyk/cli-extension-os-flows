@@ -221,7 +221,7 @@
  {
   "attributes": {
    "cause_of_failure": false,
-   "component_key": "npm:proj/package.json",
+   "component_key": "component-proj",
    "description": "Test vulnerability description",
    "evidence": [
     {

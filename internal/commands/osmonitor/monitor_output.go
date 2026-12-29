@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
-	"strings"
 
 	snyk_cli_errors "github.com/snyk/error-catalog-golang-public/cli"
 	"github.com/snyk/error-catalog-golang-public/snyk_errors"
@@ -61,15 +60,11 @@ func monitoredProjects(inputDir string, depGraphs []common.DepgraphWithIdentity,
 	components := testComponents(wfData)
 	projects := make([]monitoredProject, 0, len(components))
 	for _, component := range components {
-		projectType, ok := projectTypes[component.Key]
-		if !ok {
-			projectType = packageManagerFromKey(component.Key)
-		}
 		projects = append(projects, monitoredProject{
 			path:           inputDir,
 			name:           util.DefaultValue(component.ProjectName, ""),
 			snapshotURL:    util.DefaultValue(component.SnapshotUrl, ""),
-			packageManager: projectType,
+			packageManager: projectTypes[component.Key],
 		})
 	}
 	return projects
@@ -78,9 +73,7 @@ func monitoredProjects(inputDir string, depGraphs []common.DepgraphWithIdentity,
 func projectTypesByComponentID(depGraphs []common.DepgraphWithIdentity) map[string]string {
 	types := make(map[string]string, len(depGraphs))
 	for _, dg := range depGraphs {
-		if dg.ComponentID != "" {
-			types[dg.ComponentID] = dg.Identity.Type
-		}
+		types[dg.ComponentID] = dg.Identity.Type
 	}
 	return types
 }
@@ -99,11 +92,6 @@ func testComponents(wfData []workflow.Data) []testapi.TestComponent {
 		}
 	}
 	return components
-}
-
-func packageManagerFromKey(key string) string {
-	packageManager, _, _ := strings.Cut(key, ":")
-	return packageManager
 }
 
 func monitorOutputData(ctx context.Context, projects []monitoredProject) (workflow.Data, error) {

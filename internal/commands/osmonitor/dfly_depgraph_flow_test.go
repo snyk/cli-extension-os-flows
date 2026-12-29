@@ -2,7 +2,6 @@ package osmonitor_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"testing"
 
@@ -146,8 +145,8 @@ func Test_RunDflyMonitorFlow_PrintsAMonitoringBlockPerTestComponent(t *testing.T
 	frontendURL := "https://app.snyk.io/org/some-org/project/" + uuid.NewString() + "/history/" + uuid.NewString()
 	backendURL := "https://app.snyk.io/org/some-org/project/" + uuid.NewString() + "/history/" + uuid.NewString()
 	mockTestClient := setupMockTestClientWithComponents(ctrl, testapi.Pass, []testapi.TestComponent{
-		{Key: "gomodules:go.mod", ProjectName: &backendName, SnapshotUrl: &backendURL, ScanType: testapi.FindingTypeSca},
-		{Key: "npm:frontend", ProjectName: &frontendName, SnapshotUrl: &frontendURL, ScanType: testapi.FindingTypeSca},
+		{Key: "component-backend", ProjectName: &backendName, SnapshotUrl: &backendURL, ScanType: testapi.FindingTypeSca},
+		{Key: "component-frontend", ProjectName: &frontendName, SnapshotUrl: &frontendURL, ScanType: testapi.FindingTypeSca},
 	})
 	fdr := common.NewFakeDepgraphResolver([]common.DepgraphWithIdentity{
 		newDepgraphWithIdentity(common.Identity{Type: "npm", Name: "frontend"}),
@@ -183,7 +182,7 @@ func Test_RunDflyMonitorFlow_WhenTheComponentHasNoNameOrSnapshotURL_ThenPrintsNe
 	inputDir := t.TempDir()
 	projectID := uuid.New()
 	mockTestClient := setupMockTestClientWithComponents(ctrl, testapi.Pass, []testapi.TestComponent{
-		{Key: "npm:frontend", ProjectId: &projectID, ScanType: testapi.FindingTypeSca},
+		{Key: "component-frontend", ProjectId: &projectID, ScanType: testapi.FindingTypeSca},
 	})
 	fdr := common.NewFakeDepgraphResolver([]common.DepgraphWithIdentity{
 		newDepgraphWithIdentity(common.Identity{Type: "npm", Name: "frontend"}),
@@ -213,7 +212,7 @@ func Test_RunDflyMonitorFlow_WhenAManifestFailsToResolve_ThenFailsWithABlockForE
 	frontendName := "frontend-project"
 	frontendURL := "https://app.snyk.io/org/some-org/project/" + uuid.NewString() + "/history/" + uuid.NewString()
 	mockTestClient := setupMockTestClientWithComponents(ctrl, testapi.Pass, []testapi.TestComponent{
-		{Key: "npm:frontend", ProjectName: &frontendName, SnapshotUrl: &frontendURL, ScanType: testapi.FindingTypeSca},
+		{Key: "component-frontend", ProjectName: &frontendName, SnapshotUrl: &frontendURL, ScanType: testapi.FindingTypeSca},
 	})
 	fdr := common.NewFakeDepgraphResolverWithFailures(
 		[]common.DepgraphWithIdentity{newDepgraphWithIdentity(common.Identity{Type: "npm", Name: "frontend"})},
@@ -250,7 +249,7 @@ func Test_RunDflyMonitorFlow_WithJSON_WhenAManifestFailsToResolve_ThenPrintsAnEn
 	frontendName := "frontend-project"
 	frontendURL := "https://app.snyk.io/org/some-org/project/" + uuid.NewString() + "/history/" + uuid.NewString()
 	mockTestClient := setupMockTestClientWithComponents(ctrl, testapi.Pass, []testapi.TestComponent{
-		{Key: "npm:frontend", ProjectName: &frontendName, SnapshotUrl: &frontendURL, ScanType: testapi.FindingTypeSca},
+		{Key: "component-frontend", ProjectName: &frontendName, SnapshotUrl: &frontendURL, ScanType: testapi.FindingTypeSca},
 	})
 	fdr := common.NewFakeDepgraphResolverWithFailures(
 		[]common.DepgraphWithIdentity{newDepgraphWithIdentity(common.Identity{Type: "npm", Name: "frontend"})},
@@ -302,7 +301,7 @@ func Test_RunDflyMonitorFlow_WhenADirectoryFailsToResolve_ThenFailsAfterMonitori
 	frontendName := "frontend-project"
 	frontendURL := "https://app.snyk.io/org/some-org/project/" + uuid.NewString() + "/history/" + uuid.NewString()
 	mockTestClient := setupMockTestClientWithComponents(ctrl, testapi.Pass, []testapi.TestComponent{
-		{Key: "npm:frontend", ProjectName: &frontendName, SnapshotUrl: &frontendURL, ScanType: testapi.FindingTypeSca},
+		{Key: "component-frontend", ProjectName: &frontendName, SnapshotUrl: &frontendURL, ScanType: testapi.FindingTypeSca},
 	})
 	resolver := resolverPerInputDir{
 		brokenDir: common.NewFakeDepgraphResolver(nil,
@@ -340,7 +339,7 @@ func Test_RunDflyMonitorFlow_WhenADirectoryHasNoSupportedFiles_ThenFailsAfterMon
 	frontendName := "frontend-project"
 	frontendURL := "https://app.snyk.io/org/some-org/project/" + uuid.NewString() + "/history/" + uuid.NewString()
 	mockTestClient := setupMockTestClientWithComponents(ctrl, testapi.Pass, []testapi.TestComponent{
-		{Key: "npm:frontend", ProjectName: &frontendName, SnapshotUrl: &frontendURL, ScanType: testapi.FindingTypeSca},
+		{Key: "component-frontend", ProjectName: &frontendName, SnapshotUrl: &frontendURL, ScanType: testapi.FindingTypeSca},
 	})
 	resolver := resolverPerInputDir{
 		emptyDir: common.NewFakeDepgraphResolver(nil, nil),
@@ -448,7 +447,7 @@ func Test_RunDflyMonitorFlow_WithJSON_WhenADirectoryCannotBeMonitored_ThenPrints
 			frontendName := "frontend-project"
 			frontendURL := "https://app.snyk.io/org/some-org/project/" + uuid.NewString() + "/history/" + uuid.NewString()
 			mockTestClient := setupMockTestClientWithComponents(ctrl, testapi.Pass, []testapi.TestComponent{
-				{Key: "npm:frontend", ProjectName: &frontendName, SnapshotUrl: &frontendURL, ScanType: testapi.FindingTypeSca},
+				{Key: "component-frontend", ProjectName: &frontendName, SnapshotUrl: &frontendURL, ScanType: testapi.FindingTypeSca},
 			})
 			resolver := resolverPerInputDir{
 				failingDir: tc.resolver,
@@ -544,7 +543,7 @@ func Test_RunDflyMonitorFlow_WhenTestFails_ThenReturnsNoDataThatSetsAFailingExit
 	ctx, orgID, _ := setupDflyTestFixture(t, ctrl)
 	projectID := uuid.New()
 	mockTestClient := setupMockTestClientWithComponents(ctrl, testapi.Fail, []testapi.TestComponent{
-		{Key: "npm:frontend", ProjectId: &projectID, ScanType: testapi.FindingTypeSca},
+		{Key: "component-frontend", ProjectId: &projectID, ScanType: testapi.FindingTypeSca},
 	})
 	fdr := common.NewFakeDepgraphResolver([]common.DepgraphWithIdentity{
 		newDepgraphWithIdentity(common.Identity{Type: "npm", Name: "frontend"}),
@@ -573,8 +572,8 @@ func Test_RunDflyMonitorFlow_WithJSON_ReturnsAResultPerTestComponent(t *testing.
 	frontendURL := "https://app.snyk.io/org/some-org/project/" + uuid.NewString() + "/history/" + uuid.NewString()
 	backendURL := "https://app.snyk.io/org/some-org/project/" + uuid.NewString() + "/history/" + uuid.NewString()
 	mockTestClient := setupMockTestClientWithComponents(ctrl, testapi.Pass, []testapi.TestComponent{
-		{Key: "gomodules:go.mod", ProjectName: &backendName, SnapshotUrl: &backendURL, ScanType: testapi.FindingTypeSca},
-		{Key: "npm:frontend", ProjectName: &frontendName, SnapshotUrl: &frontendURL, ScanType: testapi.FindingTypeSca},
+		{Key: "component-backend", ProjectName: &backendName, SnapshotUrl: &backendURL, ScanType: testapi.FindingTypeSca},
+		{Key: "component-frontend", ProjectName: &frontendName, SnapshotUrl: &frontendURL, ScanType: testapi.FindingTypeSca},
 	})
 	fdr := common.NewFakeDepgraphResolver([]common.DepgraphWithIdentity{
 		newDepgraphWithIdentity(common.Identity{Type: "npm", Name: "frontend"}),
@@ -624,7 +623,7 @@ func Test_RunDflyMonitorFlow_WithJSON_WhenOneComponentHasNoNameOrSnapshotURL_The
 	inputDir := t.TempDir()
 	projectID := uuid.New()
 	mockTestClient := setupMockTestClientWithComponents(ctrl, testapi.Pass, []testapi.TestComponent{
-		{Key: "npm:frontend", ProjectId: &projectID, ScanType: testapi.FindingTypeSca},
+		{Key: "component-frontend", ProjectId: &projectID, ScanType: testapi.FindingTypeSca},
 	})
 	fdr := common.NewFakeDepgraphResolver([]common.DepgraphWithIdentity{
 		newDepgraphWithIdentity(common.Identity{Type: "npm", Name: "frontend"}),
@@ -651,32 +650,6 @@ func Test_RunDflyMonitorFlow_WithJSON_WhenOneComponentHasNoNameOrSnapshotURL_The
 }`, string(wfData[0].GetPayload().([]byte)))
 }
 
-func Test_RunDflyMonitorFlow_WithJSON_TakesThePackageManagerFromTheProjectWithTheComponentID(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	defer ctrl.Finish()
-
-	ctx, orgID := setupDflyJSONTestFixture(t, ctrl)
-	project := newDepgraphWithIdentity(common.Identity{Type: "npm", Name: "frontend"})
-	project.ComponentID = uuid.NewString()
-	mockTestClient := setupMockTestClientWithComponents(ctrl, testapi.Pass, []testapi.TestComponent{
-		{Key: project.ComponentID, ScanType: testapi.FindingTypeSca},
-	})
-
-	wfData, err := osmonitor.RunDflyMonitorFlow(
-		ctx, []string{t.TempDir()}, orgID,
-		common.FlowClients{FileUploadClient: fileupload.NewFakeClient(), TestClient: mockTestClient},
-		common.NewFakeDepgraphResolver([]common.DepgraphWithIdentity{project}, nil),
-	)
-	require.NoError(t, err)
-
-	require.Len(t, wfData, 1)
-	var output struct {
-		PackageManager string `json:"packageManager"`
-	}
-	require.NoError(t, json.Unmarshal(wfData[0].GetPayload().([]byte), &output))
-	assert.Equal(t, "npm", output.PackageManager)
-}
-
 func Test_RunDflyMonitorFlow_WithJSON_WhenTestFails_ThenReturnsNoDataThatSetsAFailingExitCode(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
@@ -684,7 +657,7 @@ func Test_RunDflyMonitorFlow_WithJSON_WhenTestFails_ThenReturnsNoDataThatSetsAFa
 	ctx, orgID := setupDflyJSONTestFixture(t, ctrl)
 	projectID := uuid.New()
 	mockTestClient := setupMockTestClientWithComponents(ctrl, testapi.Fail, []testapi.TestComponent{
-		{Key: "npm:frontend", ProjectId: &projectID, ScanType: testapi.FindingTypeSca},
+		{Key: "component-frontend", ProjectId: &projectID, ScanType: testapi.FindingTypeSca},
 	})
 	fdr := common.NewFakeDepgraphResolver([]common.DepgraphWithIdentity{
 		newDepgraphWithIdentity(common.Identity{Type: "npm", Name: "frontend"}),

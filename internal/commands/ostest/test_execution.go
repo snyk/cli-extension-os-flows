@@ -132,7 +132,7 @@ func RunTestWithResources(
 	startParams := testapi.NewStartTestParamsFromResources(orgID, &resources, testConfig)
 	return runTestInternal(ctx, targetDir, testClient, startParams, &testTarget{
 		policyDir: targetDir,
-		projects:  projectsByComponentKey(projects),
+		projects:  projectsByComponentID(projects),
 	}, true)
 }
 

@@ -47,7 +47,7 @@ var (
 	dflyNopLogger      = zerolog.Nop()
 	dflyNopProgressBar = nopProgressBar{}
 	dflyIDRgxp         = regexp.MustCompile(`\s*,?"id"\s*:\s*"[^"]*"?`)
-	dflyComponentKey   = "npm:proj/package.json"
+	dflyComponentKey   = "component-proj"
 )
 
 func Test_RunDflyDepgraphFlow_JSON(t *testing.T) {
@@ -60,6 +60,7 @@ func Test_RunDflyDepgraphFlow_JSON(t *testing.T) {
 	ffc := fileupload.NewFakeClient()
 	fdr := common.NewFakeDepgraphResolver([]common.DepgraphWithIdentity{
 		{
+			ComponentID: dflyComponentKey,
 			Identity: common.Identity{
 				Type:       "npm",
 				TargetFile: "proj/package.json",
@@ -127,6 +128,7 @@ func Test_RunDflyDepgraphFlow_HumanReadable(t *testing.T) {
 	ffc := fileupload.NewFakeClient()
 	fdr := common.NewFakeDepgraphResolver([]common.DepgraphWithIdentity{
 		{
+			ComponentID: dflyComponentKey,
 			Identity: common.Identity{
 				Type:       "npm",
 				TargetFile: "proj/package.json",
