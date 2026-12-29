@@ -60,7 +60,7 @@ func Test_RunDflyDepgraphFlow_JSON(t *testing.T) {
 	ffc := fileupload.NewFakeClient()
 	fdr := common.NewFakeDepgraphResolver([]common.DepgraphWithIdentity{
 		{
-			ComponentID: dflyComponentKey,
+			ComponentKey: dflyComponentKey,
 			Identity: common.Identity{
 				Type:       "npm",
 				TargetFile: "proj/package.json",
@@ -128,7 +128,7 @@ func Test_RunDflyDepgraphFlow_HumanReadable(t *testing.T) {
 	ffc := fileupload.NewFakeClient()
 	fdr := common.NewFakeDepgraphResolver([]common.DepgraphWithIdentity{
 		{
-			ComponentID: dflyComponentKey,
+			ComponentKey: dflyComponentKey,
 			Identity: common.Identity{
 				Type:       "npm",
 				TargetFile: "proj/package.json",

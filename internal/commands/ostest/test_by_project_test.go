@@ -24,7 +24,7 @@ func projectDepgraph(identity common.Identity, manifestPath string, depCount int
 		pkgs = append(pkgs, depgraph.Pkg{ID: name + "@1.0.0", Info: depgraph.PkgInfo{Name: name, Version: "1.0.0"}})
 	}
 	return common.DepgraphWithIdentity{
-		ComponentID:  "component-" + identity.Name,
+		ComponentKey: "component-" + identity.Name,
 		Identity:     identity,
 		ManifestPath: manifestPath,
 		DepGraph: &depgraph.DepGraph{
@@ -309,24 +309,24 @@ func Test_RunTestWithResources_ReportsThePackageManagerOfTheDepgraph(t *testing.
 	assert.Empty(t, unifiedSummariesFrom(t, outputData), "JSON output carries no human-readable summary")
 }
 
-func Test_RunTestWithResources_MatchesProjectsWithTheSameIdentityByComponentID(t *testing.T) {
+func Test_RunTestWithResources_MatchesProjectsWithTheSameIdentityByComponentKey(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
 	sharedIdentity := common.Identity{Type: "npm", Name: "app", TargetFile: "package.json"}
 	projA := projectDepgraph(sharedIdentity, "proj-a/package-lock.json", 2)
-	projA.ComponentID = "component-a"
+	projA.ComponentKey = "component-a"
 	projB := projectDepgraph(sharedIdentity, "proj-b/package-lock.json", 1)
-	projB.ComponentID = "component-b"
+	projB.ComponentKey = "component-b"
 
 	ictx, testClient, _, _, orgID := setupMultiComponentSbomTest(t, ctrl, true,
 		[]testapi.TestComponent{
-			{Key: projB.ComponentID, ScanType: testapi.FindingTypeSca},
-			{Key: projA.ComponentID, ScanType: testapi.FindingTypeSca},
+			{Key: projB.ComponentKey, ScanType: testapi.FindingTypeSca},
+			{Key: projA.ComponentKey, ScanType: testapi.FindingTypeSca},
 		},
 		[]testapi.FindingData{
-			componentFinding(t, "a1", projA.ComponentID),
-			componentFinding(t, "b1", projB.ComponentID),
+			componentFinding(t, "a1", projA.ComponentKey),
+			componentFinding(t, "b1", projB.ComponentKey),
 		},
 		nil,
 	)

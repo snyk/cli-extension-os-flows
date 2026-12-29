@@ -31,7 +31,7 @@ type Identity struct {
 
 // DepgraphWithIdentity holds a dependency graphs and its associated identity information.
 type DepgraphWithIdentity struct {
-	ComponentID  string             `json:"componentId,omitempty"`
+	ComponentKey string             `json:"componentKey,omitempty"`
 	DepGraph     *depgraph.DepGraph `json:"depGraph"`
 	Identity     Identity           `json:"identity"`
 	ManifestPath string             `json:"manifestPath,omitempty"`
@@ -39,7 +39,7 @@ type DepgraphWithIdentity struct {
 
 // ProjectDetails holds the facts a test reports about a project, taken from its dependency graph.
 type ProjectDetails struct {
-	ComponentID     string
+	ComponentKey    string
 	Identity        Identity
 	ManifestPath    string
 	PackageManager  string
@@ -51,7 +51,7 @@ func ProjectDetailsOf(depGraphs []DepgraphWithIdentity) []ProjectDetails {
 	details := make([]ProjectDetails, 0, len(depGraphs))
 	for _, dg := range depGraphs {
 		details = append(details, ProjectDetails{
-			ComponentID:     dg.ComponentID,
+			ComponentKey:    dg.ComponentKey,
 			Identity:        dg.Identity,
 			ManifestPath:    dg.ManifestPath,
 			PackageManager:  dg.DepGraph.PkgManager.Name,
@@ -64,7 +64,7 @@ func ProjectDetailsOf(depGraphs []DepgraphWithIdentity) []ProjectDetails {
 // BuildDepgraphWithIdentity pairs a resolved dependency graph with its project identity and manifest path.
 func BuildDepgraphWithIdentity(cfg configuration.Configuration, inputDir string, res *ecosystems.SCAResult) DepgraphWithIdentity {
 	return DepgraphWithIdentity{
-		ComponentID:  uuid.NewString(),
+		ComponentKey: uuid.NewString(),
 		DepGraph:     res.DepGraph,
 		Identity:     BuildIdentity(cfg, &res.ProjectDescriptor),
 		ManifestPath: manifestPath(inputDir, res.ResolverMetadata),

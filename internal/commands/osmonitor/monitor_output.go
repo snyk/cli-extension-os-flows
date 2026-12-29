@@ -56,7 +56,7 @@ func unmonitoredProjects(failed []common.FailedProjectError) []monitoredProject 
 }
 
 func monitoredProjects(inputDir string, depGraphs []common.DepgraphWithIdentity, wfData []workflow.Data) []monitoredProject {
-	projectTypes := projectTypesByComponentID(depGraphs)
+	projectTypes := projectTypesByComponentKey(depGraphs)
 	components := testComponents(wfData)
 	projects := make([]monitoredProject, 0, len(components))
 	for _, component := range components {
@@ -70,10 +70,10 @@ func monitoredProjects(inputDir string, depGraphs []common.DepgraphWithIdentity,
 	return projects
 }
 
-func projectTypesByComponentID(depGraphs []common.DepgraphWithIdentity) map[string]string {
+func projectTypesByComponentKey(depGraphs []common.DepgraphWithIdentity) map[string]string {
 	types := make(map[string]string, len(depGraphs))
 	for _, dg := range depGraphs {
-		types[dg.ComponentID] = dg.Identity.Type
+		types[dg.ComponentKey] = dg.Identity.Type
 	}
 	return types
 }

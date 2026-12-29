@@ -193,8 +193,8 @@ func setupMockTestClientWithComponents(
 
 func newDepgraphWithIdentity(identity common.Identity) common.DepgraphWithIdentity {
 	return common.DepgraphWithIdentity{
-		ComponentID: "component-" + identity.Name,
-		Identity:    identity,
+		ComponentKey: "component-" + identity.Name,
+		Identity:     identity,
 		DepGraph: &depgraph.DepGraph{
 			SchemaVersion: "1.2.0",
 			PkgManager:    depgraph.PkgManager{Name: identity.Type},

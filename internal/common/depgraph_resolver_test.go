@@ -173,7 +173,7 @@ func TestBuildDepgraphWithIdentity(t *testing.T) {
 		assert.NotContains(t, string(bts), "manifestPath")
 	})
 
-	t.Run("uploads a component ID that is a UUID", func(t *testing.T) {
+	t.Run("uploads a component key that is a UUID", func(t *testing.T) {
 		dg := common.BuildDepgraphWithIdentity(configuration.New(), ".", &ecosystems.SCAResult{})
 
 		uploaded := map[string]any{}
@@ -181,11 +181,11 @@ func TestBuildDepgraphWithIdentity(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, json.Unmarshal(bts, &uploaded))
 
-		assert.NoError(t, uuid.Validate(dg.ComponentID))
-		assert.Equal(t, dg.ComponentID, uploaded["componentId"])
+		assert.NoError(t, uuid.Validate(dg.ComponentKey))
+		assert.Equal(t, dg.ComponentKey, uploaded["componentKey"])
 	})
 
-	t.Run("gives projects with the same identity different component IDs", func(t *testing.T) {
+	t.Run("gives projects with the same identity different component keys", func(t *testing.T) {
 		res := &ecosystems.SCAResult{
 			ProjectDescriptor: identity.ProjectDescriptor{Identity: identity.ProjectIdentity{ProjectType: "npm", TargetFile: util.Ptr("package.json")}},
 		}
@@ -193,7 +193,7 @@ func TestBuildDepgraphWithIdentity(t *testing.T) {
 		first := common.BuildDepgraphWithIdentity(configuration.New(), ".", res)
 		second := common.BuildDepgraphWithIdentity(configuration.New(), ".", res)
 
-		assert.NotEqual(t, first.ComponentID, second.ComponentID)
+		assert.NotEqual(t, first.ComponentKey, second.ComponentKey)
 	})
 
 	t.Run("cleans a leading ./ from the manifest path", func(t *testing.T) {
@@ -209,7 +209,7 @@ func TestProjectDetailsOf(t *testing.T) {
 	t.Run("takes the package manager and dependency count from the dependency graph", func(t *testing.T) {
 		projectIdentity := common.Identity{Type: "npm", Name: "app", TargetFile: "package.json", TargetRuntime: util.Ptr("20")}
 		details := common.ProjectDetailsOf([]common.DepgraphWithIdentity{{
-			ComponentID:  "a-component-id",
+			ComponentKey: "a-component-key",
 			Identity:     projectIdentity,
 			ManifestPath: "app/package.json",
 			DepGraph: &depgraph.DepGraph{
@@ -219,7 +219,7 @@ func TestProjectDetailsOf(t *testing.T) {
 		}})
 
 		assert.Equal(t, []common.ProjectDetails{{
-			ComponentID:     "a-component-id",
+			ComponentKey:    "a-component-key",
 			Identity:        projectIdentity,
 			ManifestPath:    "app/package.json",
 			PackageManager:  "yarn",
