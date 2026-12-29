@@ -38,6 +38,33 @@ func TestResolveScmInfo(t *testing.T) {
 		assert.Equal(t, "https://custom.example.com/override.git", info.RemoteURL)
 	})
 
+	t.Run("strips credentials from detected remote url", func(t *testing.T) {
+		dir := initGitRepo(t, "https://user:token@github.com/acme/repo.git")
+
+		info := common.ResolveScmInfo(dir, "", &nop)
+
+		require.NotNil(t, info)
+		assert.Equal(t, "https://github.com/acme/repo.git", info.RemoteURL)
+	})
+
+	t.Run("strips credentials from override", func(t *testing.T) {
+		dir := initGitRepo(t, "https://github.com/acme/repo.git")
+
+		info := common.ResolveScmInfo(dir, "https://user:token@custom.example.com/override.git", &nop)
+
+		require.NotNil(t, info)
+		assert.Equal(t, "https://custom.example.com/override.git", info.RemoteURL)
+	})
+
+	t.Run("leaves scp-style remote unchanged", func(t *testing.T) {
+		dir := initGitRepo(t, "git@github.com:acme/repo.git")
+
+		info := common.ResolveScmInfo(dir, "", &nop)
+
+		require.NotNil(t, info)
+		assert.Equal(t, "git@github.com:acme/repo.git", info.RemoteURL)
+	})
+
 	t.Run("returns nil for non-git directory", func(t *testing.T) {
 		dir := t.TempDir()
 
