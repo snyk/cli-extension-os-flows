@@ -56,18 +56,33 @@ func unmonitoredProjects(failed []common.FailedProjectError) []monitoredProject 
 	return projects
 }
 
-func monitoredProjects(inputDir string, wfData []workflow.Data) []monitoredProject {
+func monitoredProjects(inputDir string, depGraphs []common.DepgraphWithIdentity, wfData []workflow.Data) []monitoredProject {
+	projectTypes := projectTypesByComponentID(depGraphs)
 	components := testComponents(wfData)
 	projects := make([]monitoredProject, 0, len(components))
 	for _, component := range components {
+		projectType, ok := projectTypes[component.Key]
+		if !ok {
+			projectType = packageManagerFromKey(component.Key)
+		}
 		projects = append(projects, monitoredProject{
 			path:           inputDir,
 			name:           util.DefaultValue(component.ProjectName, ""),
 			snapshotURL:    util.DefaultValue(component.SnapshotUrl, ""),
-			packageManager: packageManagerFromKey(component.Key),
+			packageManager: projectType,
 		})
 	}
 	return projects
+}
+
+func projectTypesByComponentID(depGraphs []common.DepgraphWithIdentity) map[string]string {
+	types := make(map[string]string, len(depGraphs))
+	for _, dg := range depGraphs {
+		if dg.ComponentID != "" {
+			types[dg.ComponentID] = dg.Identity.Type
+		}
+	}
+	return types
 }
 
 // testComponents lists the test's components in the order the test returned them; each carries

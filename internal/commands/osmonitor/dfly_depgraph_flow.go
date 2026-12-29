@@ -61,7 +61,7 @@ func RunDflyMonitorFlow(
 		}
 
 		projects = append(projects, unmonitoredProjects(failed)...)
-		projects = append(projects, monitoredProjects(inputDir, wfData)...)
+		projects = append(projects, monitoredProjects(inputDir, depGraphs, wfData)...)
 	}
 
 	if slices.ContainsFunc(projects, func(p monitoredProject) bool { return p.failed() }) {

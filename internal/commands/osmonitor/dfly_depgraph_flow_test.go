@@ -2,6 +2,7 @@ package osmonitor_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -648,6 +649,32 @@ func Test_RunDflyMonitorFlow_WithJSON_WhenOneComponentHasNoNameOrSnapshotURL_The
   "packageManager": "npm",
   "projectName": ""
 }`, string(wfData[0].GetPayload().([]byte)))
+}
+
+func Test_RunDflyMonitorFlow_WithJSON_TakesThePackageManagerFromTheProjectWithTheComponentID(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	ctx, orgID := setupDflyJSONTestFixture(t, ctrl)
+	project := newDepgraphWithIdentity(common.Identity{Type: "npm", Name: "frontend"})
+	project.ComponentID = uuid.NewString()
+	mockTestClient := setupMockTestClientWithComponents(ctrl, testapi.Pass, []testapi.TestComponent{
+		{Key: project.ComponentID, ScanType: testapi.FindingTypeSca},
+	})
+
+	wfData, err := osmonitor.RunDflyMonitorFlow(
+		ctx, []string{t.TempDir()}, orgID,
+		common.FlowClients{FileUploadClient: fileupload.NewFakeClient(), TestClient: mockTestClient},
+		common.NewFakeDepgraphResolver([]common.DepgraphWithIdentity{project}, nil),
+	)
+	require.NoError(t, err)
+
+	require.Len(t, wfData, 1)
+	var output struct {
+		PackageManager string `json:"packageManager"`
+	}
+	require.NoError(t, json.Unmarshal(wfData[0].GetPayload().([]byte), &output))
+	assert.Equal(t, "npm", output.PackageManager)
 }
 
 func Test_RunDflyMonitorFlow_WithJSON_WhenTestFails_ThenReturnsNoDataThatSetsAFailingExitCode(t *testing.T) {

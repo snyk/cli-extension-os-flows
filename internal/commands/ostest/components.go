@@ -94,9 +94,12 @@ func testResultComponents(result testapi.TestResult) []testapi.TestComponent {
 }
 
 func projectsByComponentKey(details []common.ProjectDetails) map[string]common.ProjectDetails {
-	projects := make(map[string]common.ProjectDetails, len(details))
+	projects := make(map[string]common.ProjectDetails, 2*len(details))
 	for _, project := range details {
 		projects[projectComponentKey(project.Identity)] = project
+		if project.ComponentID != "" {
+			projects[project.ComponentID] = project
+		}
 	}
 	return projects
 }

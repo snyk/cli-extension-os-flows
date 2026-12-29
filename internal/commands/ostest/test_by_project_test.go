@@ -307,3 +307,63 @@ func Test_RunTestWithResources_ReportsThePackageManagerOfTheDepgraph(t *testing.
 	assert.Equal(t, "yarn", *legacyJSON[0].PackageManager)
 	assert.Empty(t, unifiedSummariesFrom(t, outputData), "JSON output carries no human-readable summary")
 }
+
+func Test_RunTestWithResources_MatchesProjectsWithTheSameIdentityByComponentID(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	sharedIdentity := common.Identity{Type: "npm", Name: "app", TargetFile: "package.json"}
+	projA := projectDepgraph(sharedIdentity, "proj-a/package-lock.json", 2)
+	projA.ComponentID = "component-a"
+	projB := projectDepgraph(sharedIdentity, "proj-b/package-lock.json", 1)
+	projB.ComponentID = "component-b"
+
+	ictx, testClient, _, _, orgID := setupMultiComponentSbomTest(t, ctrl, true,
+		[]testapi.TestComponent{
+			{Key: projB.ComponentID, ScanType: testapi.FindingTypeSca},
+			{Key: projA.ComponentID, ScanType: testapi.FindingTypeSca},
+		},
+		[]testapi.FindingData{
+			componentFinding(t, "a1", projA.ComponentID),
+			componentFinding(t, "b1", projB.ComponentID),
+		},
+		nil,
+	)
+
+	legacyJSON, _, err := ostest.RunTestWithResources(
+		sbomTestContext(t, ictx), ".", testClient, nil,
+		common.ProjectDetailsOf([]common.DepgraphWithIdentity{projA, projB}),
+		orgID.String(), &testapi.TestConfiguration{},
+	)
+	require.NoError(t, err)
+
+	require.Len(t, legacyJSON, 2)
+	assert.Equal(t, "proj-b/package-lock.json", legacyJSON[0].DisplayTargetFile)
+	assert.EqualValues(t, 1, legacyJSON[0].DependencyCount)
+	assert.Equal(t, "proj-a/package-lock.json", legacyJSON[1].DisplayTargetFile)
+	assert.EqualValues(t, 2, legacyJSON[1].DependencyCount)
+}
+
+func Test_RunTestWithResources_MatchesAProjectByIdentityWhenTheServerDoesNotUseItsComponentID(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	project := projectDepgraph(common.Identity{Type: "npm", Name: "app"}, "app/package-lock.json", 1)
+	project.ComponentID = "component-a"
+
+	ictx, testClient, _, _, orgID := setupMultiComponentSbomTest(t, ctrl, true,
+		[]testapi.TestComponent{{Key: "npm:app", ScanType: testapi.FindingTypeSca}},
+		[]testapi.FindingData{componentFinding(t, "a1", "npm:app")},
+		nil,
+	)
+
+	legacyJSON, _, err := ostest.RunTestWithResources(
+		sbomTestContext(t, ictx), ".", testClient, nil,
+		common.ProjectDetailsOf([]common.DepgraphWithIdentity{project}),
+		orgID.String(), &testapi.TestConfiguration{},
+	)
+	require.NoError(t, err)
+
+	require.Len(t, legacyJSON, 1)
+	assert.Equal(t, "app/package-lock.json", legacyJSON[0].DisplayTargetFile)
+}
