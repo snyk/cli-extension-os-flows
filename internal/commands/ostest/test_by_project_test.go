@@ -24,6 +24,7 @@ func projectDepgraph(identity common.Identity, manifestPath string, depCount int
 		pkgs = append(pkgs, depgraph.Pkg{ID: name + "@1.0.0", Info: depgraph.PkgInfo{Name: name, Version: "1.0.0"}})
 	}
 	return common.DepgraphWithIdentity{
+		ComponentKey: "component-" + identity.Name,
 		Identity:     identity,
 		ManifestPath: manifestPath,
 		DepGraph: &depgraph.DepGraph{
@@ -39,8 +40,8 @@ func Test_RunTestWithResources_ReportsEachProjectWithItsOwnIdentity(t *testing.T
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
-	projA := "npm:proj-a"
-	projB := "npm:proj-b"
+	projA := "component-proj-a"
+	projB := "component-proj-b"
 	ictx, testClient, _, _, orgID := setupMultiComponentSbomTest(t, ctrl, true,
 		[]testapi.TestComponent{
 			{Key: projA, ScanType: testapi.FindingTypeSca},
@@ -86,8 +87,8 @@ func Test_RunTestWithResources_DoesNotNameUnattributedFindingsAfterAProject(t *t
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
-	projA := "npm:proj-a"
-	projB := "npm:proj-b"
+	projA := "component-proj-a"
+	projB := "component-proj-b"
 	ictx, testClient, _, _, orgID := setupMultiComponentSbomTest(t, ctrl, true,
 		[]testapi.TestComponent{
 			{Key: projA, ScanType: testapi.FindingTypeSca},
@@ -124,8 +125,8 @@ func Test_RunTestWithResources_KeepsAnIgnoreToTheProjectThatIgnoresIt(t *testing
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
-	projA := "npm:proj-a"
-	projB := "npm:proj-b"
+	projA := "component-proj-a"
+	projB := "component-proj-b"
 	ignoredInA := componentFinding(t, "shared", projA)
 	ignoredInA.Attributes.Suppression = &testapi.Suppression{Status: testapi.SuppressionStatusIgnored}
 	openInB := componentFinding(t, "shared", projB)
@@ -156,11 +157,11 @@ func Test_RunTestWithResources_KeepsAnIgnoreToTheProjectThatIgnoresIt(t *testing
 	assert.Empty(t, legacyJSON[1].Filtered.Ignore)
 }
 
-func Test_RunTestWithResources_MatchesAProjectByItsTargetFileAndRuntime(t *testing.T) {
+func Test_RunTestWithResources_ReportsTheTargetFileOfTheProject(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
-	app := "pip:services/app/requirements.txt:3.11"
+	app := "component-app"
 	ictx, testClient, _, _, orgID := setupMultiComponentSbomTest(t, ctrl, true,
 		[]testapi.TestComponent{{Key: app, ScanType: testapi.FindingTypeSca}},
 		[]testapi.FindingData{componentFinding(t, "a1", app)},
@@ -195,8 +196,8 @@ func Test_RunTestWithResources_SummarisesEachProjectForHumanReadableOutput(t *te
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
-	projA := "npm:proj-a"
-	projB := "npm:proj-b"
+	projA := "component-proj-a"
+	projB := "component-proj-b"
 	ictx, testClient, _, _, orgID := setupMultiComponentSbomTest(t, ctrl, false,
 		[]testapi.TestComponent{
 			{Key: projA, ScanType: testapi.FindingTypeSca},
@@ -250,8 +251,8 @@ func Test_RunTestWithResources_ReadsEachProjectsOwnPolicy(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(scanRoot, "proj-a", ".snyk"),
 		[]byte(policyIgnoring("proj-a ignore")), 0o600))
 
-	projA := "npm:proj-a"
-	projC := "npm:proj-c"
+	projA := "component-proj-a"
+	projC := "component-proj-c"
 	ictx, testClient, _, _, orgID := setupMultiComponentSbomTest(t, ctrl, true,
 		[]testapi.TestComponent{
 			{Key: projA, ScanType: testapi.FindingTypeSca},
@@ -285,7 +286,7 @@ func Test_RunTestWithResources_ReportsThePackageManagerOfTheDepgraph(t *testing.
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
-	app := "npm:app"
+	app := "component-app"
 	ictx, testClient, _, _, orgID := setupMultiComponentSbomTest(t, ctrl, true,
 		[]testapi.TestComponent{{Key: app, ScanType: testapi.FindingTypeSca}},
 		[]testapi.FindingData{componentFinding(t, "a1", app)},
@@ -306,4 +307,40 @@ func Test_RunTestWithResources_ReportsThePackageManagerOfTheDepgraph(t *testing.
 	require.NotNil(t, legacyJSON[0].PackageManager)
 	assert.Equal(t, "yarn", *legacyJSON[0].PackageManager)
 	assert.Empty(t, unifiedSummariesFrom(t, outputData), "JSON output carries no human-readable summary")
+}
+
+func Test_RunTestWithResources_MatchesProjectsWithTheSameIdentityByComponentKey(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	sharedIdentity := common.Identity{Type: "npm", Name: "app", TargetFile: "package.json"}
+	projA := projectDepgraph(sharedIdentity, "proj-a/package-lock.json", 2)
+	projA.ComponentKey = "component-a"
+	projB := projectDepgraph(sharedIdentity, "proj-b/package-lock.json", 1)
+	projB.ComponentKey = "component-b"
+
+	ictx, testClient, _, _, orgID := setupMultiComponentSbomTest(t, ctrl, true,
+		[]testapi.TestComponent{
+			{Key: projB.ComponentKey, ScanType: testapi.FindingTypeSca},
+			{Key: projA.ComponentKey, ScanType: testapi.FindingTypeSca},
+		},
+		[]testapi.FindingData{
+			componentFinding(t, "a1", projA.ComponentKey),
+			componentFinding(t, "b1", projB.ComponentKey),
+		},
+		nil,
+	)
+
+	legacyJSON, _, err := ostest.RunTestWithResources(
+		sbomTestContext(t, ictx), ".", testClient, nil,
+		common.ProjectDetailsOf([]common.DepgraphWithIdentity{projA, projB}),
+		orgID.String(), &testapi.TestConfiguration{},
+	)
+	require.NoError(t, err)
+
+	require.Len(t, legacyJSON, 2)
+	assert.Equal(t, "proj-b/package-lock.json", legacyJSON[0].DisplayTargetFile)
+	assert.EqualValues(t, 1, legacyJSON[0].DependencyCount)
+	assert.Equal(t, "proj-a/package-lock.json", legacyJSON[1].DisplayTargetFile)
+	assert.EqualValues(t, 2, legacyJSON[1].DependencyCount)
 }

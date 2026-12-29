@@ -1,8 +1,6 @@
 package ostest
 
 import (
-	"cmp"
-
 	"github.com/google/uuid"
 	"github.com/snyk/go-application-framework/pkg/apiclients/testapi"
 
@@ -96,17 +94,9 @@ func testResultComponents(result testapi.TestResult) []testapi.TestComponent {
 func projectsByComponentKey(details []common.ProjectDetails) map[string]common.ProjectDetails {
 	projects := make(map[string]common.ProjectDetails, len(details))
 	for _, project := range details {
-		projects[projectComponentKey(project.Identity)] = project
+		projects[project.ComponentKey] = project
 	}
 	return projects
-}
-
-func projectComponentKey(identity common.Identity) string {
-	key := identity.Type + ":" + cmp.Or(identity.TargetFile, identity.Name)
-	if identity.TargetRuntime != nil && *identity.TargetRuntime != "" {
-		key += ":" + *identity.TargetRuntime
-	}
-	return key
 }
 
 func componentKeys(split []ComponentFindings) []string {

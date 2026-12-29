@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
-	"strings"
 
 	snyk_cli_errors "github.com/snyk/error-catalog-golang-public/cli"
 	"github.com/snyk/error-catalog-golang-public/snyk_errors"
@@ -56,7 +55,8 @@ func unmonitoredProjects(failed []common.FailedProjectError) []monitoredProject 
 	return projects
 }
 
-func monitoredProjects(inputDir string, wfData []workflow.Data) []monitoredProject {
+func monitoredProjects(inputDir string, depGraphs []common.DepgraphWithIdentity, wfData []workflow.Data) []monitoredProject {
+	projectTypes := projectTypesByComponentKey(depGraphs)
 	components := testComponents(wfData)
 	projects := make([]monitoredProject, 0, len(components))
 	for _, component := range components {
@@ -64,10 +64,18 @@ func monitoredProjects(inputDir string, wfData []workflow.Data) []monitoredProje
 			path:           inputDir,
 			name:           util.DefaultValue(component.ProjectName, ""),
 			snapshotURL:    util.DefaultValue(component.SnapshotUrl, ""),
-			packageManager: packageManagerFromKey(component.Key),
+			packageManager: projectTypes[component.Key],
 		})
 	}
 	return projects
+}
+
+func projectTypesByComponentKey(depGraphs []common.DepgraphWithIdentity) map[string]string {
+	types := make(map[string]string, len(depGraphs))
+	for _, dg := range depGraphs {
+		types[dg.ComponentKey] = dg.Identity.Type
+	}
+	return types
 }
 
 // testComponents lists the test's components in the order the test returned them; each carries
@@ -84,11 +92,6 @@ func testComponents(wfData []workflow.Data) []testapi.TestComponent {
 		}
 	}
 	return components
-}
-
-func packageManagerFromKey(key string) string {
-	packageManager, _, _ := strings.Cut(key, ":")
-	return packageManager
 }
 
 func monitorOutputData(ctx context.Context, projects []monitoredProject) (workflow.Data, error) {
