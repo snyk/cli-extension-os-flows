@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	"github.com/golang/mock/gomock"
 	"github.com/google/uuid"
 	"github.com/rs/zerolog"
+	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/orchestrator"
 	"github.com/snyk/go-application-framework/pkg/analytics"
 	"github.com/snyk/go-application-framework/pkg/apiclients/testapi"
 	"github.com/snyk/go-application-framework/pkg/configuration"
@@ -901,6 +903,85 @@ ignore: {}
 			assert.Contains(t, projectNames, "proj1")
 			assert.Contains(t, projectNames, "proj2")
 		})
+	}
+}
+
+func TestOSWorkflow_UnifiedTestAPI_SeveralInputDirs_ReportsEachDirectory(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockAPI := newMockAPIState(t)
+	defer mockAPI.Close()
+
+	dirA, dirB := t.TempDir(), t.TempDir()
+	projectNames := map[string]string{dirA: "project-a", dirB: "project-b"}
+
+	mockEngine := mocks.NewMockEngine(ctrl)
+	mockEngine.EXPECT().
+		InvokeWithConfig(legacyWorkflowID, gomock.Any()).
+		DoAndReturn(func(_ workflow.Identifier, cfg configuration.Configuration) ([]workflow.Data, error) {
+			return fakeLegacyDepGraphs(t, cfg.GetStringSlice(configuration.RAW_CMD_ARGS), projectNames), nil
+		}).
+		AnyTimes()
+
+	mockInvocationCtx := createMockInvocationCtxWithURL(t, ctrl, mockEngine, mockAPI.URL())
+	config := mockInvocationCtx.GetConfiguration()
+	config.Set(orchestrator.FlagUnifiedTestAPIOsCLI.Key, true)
+	config.Set(outputworkflow.OutputConfigKeyJSON, true)
+	config.Set(flags.FlagFile, nil)
+	config.Set(configuration.INPUT_DIRECTORY, []string{dirA, dirB})
+	config.Set(configuration.RAW_CMD_ARGS, []string{"test", dirA, dirB, "--json"})
+
+	originalPollInterval := common.PollInterval
+	common.PollInterval = testapi.MinPollInterval
+	t.Cleanup(func() { common.PollInterval = originalPollInterval })
+
+	results, err := ostest.OSWorkflow(mockInvocationCtx, []workflow.Data{})
+	require.NoError(t, err)
+
+	reported := map[string]string{}
+	for _, result := range results {
+		if result.GetContentType() != ostest.ApplicationJSONContentType {
+			continue
+		}
+		payload, ok := result.GetPayload().([]byte)
+		require.True(t, ok)
+		var projects []definitions.LegacyVulnerabilityResponse
+		require.NoError(t, json.Unmarshal(payload, &projects))
+		for i := range projects {
+			reported[projects[i].Path] = *projects[i].ProjectName
+		}
+	}
+	assert.Equal(t, projectNames, reported)
+}
+
+// fakeLegacyDepGraphs answers like the legacy CLI: one dep graph for each directory named in its arguments.
+func fakeLegacyDepGraphs(t *testing.T, args []string, projectNames map[string]string) []workflow.Data {
+	t.Helper()
+
+	var output bytes.Buffer
+	for dir, name := range projectNames {
+		if !slices.Contains(args, dir) {
+			continue
+		}
+		pkgID := name + "@1.0.0"
+		require.NoError(t, json.NewEncoder(&output).Encode(map[string]any{
+			"normalisedTargetFile": "package.json",
+			"targetFileFromPlugin": "package.json",
+			"depGraph": depgraphpayload.DepGraph{
+				SchemaVersion: "1.2.0",
+				PkgManager:    depgraphpayload.PackageManager{Name: "npm"},
+				Pkgs:          []depgraphpayload.Package{{Id: pkgID, Info: depgraphpayload.PackageInfo{Name: name, Version: "1.0.0"}}},
+				Graph: depgraphpayload.Graph{
+					RootNodeId: "root",
+					Nodes:      []depgraphpayload.Node{{NodeId: "root", PkgId: pkgID, Deps: []depgraphpayload.NodeRef{}}},
+				},
+			},
+		}))
+	}
+
+	return []workflow.Data{
+		workflow.NewData(workflow.NewTypeIdentifier(legacyWorkflowID, "legacycli"), "application/json", output.Bytes()),
 	}
 }
 
