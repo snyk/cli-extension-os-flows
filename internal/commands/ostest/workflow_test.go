@@ -914,13 +914,21 @@ func TestOSWorkflow_UnifiedTestAPI_SeveralInputDirs_ReportsEachDirectory(t *test
 	defer mockAPI.Close()
 
 	dirA, dirB := t.TempDir(), t.TempDir()
-	projectNames := map[string]string{dirA: "project-a", dirB: "project-b"}
 
 	mockEngine := mocks.NewMockEngine(ctrl)
 	mockEngine.EXPECT().
 		InvokeWithConfig(legacyWorkflowID, gomock.Any()).
 		DoAndReturn(func(_ workflow.Identifier, cfg configuration.Configuration) ([]workflow.Data, error) {
-			return fakeLegacyDepGraphs(t, cfg.GetStringSlice(configuration.RAW_CMD_ARGS), projectNames), nil
+			project := "project-a"
+			if slices.Contains(cfg.GetStringSlice(configuration.RAW_CMD_ARGS), dirB) {
+				project = "project-b"
+			}
+			output := fmt.Sprintf(`{"normalisedTargetFile":"package.json","depGraph":{"schemaVersion":"1.2.0","pkgManager":{"name":"npm"},`+
+				`"pkgs":[{"id":"%[1]s@1.0.0","info":{"name":"%[1]s","version":"1.0.0"}}],`+
+				`"graph":{"rootNodeId":"root","nodes":[{"nodeId":"root","pkgId":"%[1]s@1.0.0","deps":[]}]}}}`, project)
+			return []workflow.Data{
+				workflow.NewData(workflow.NewTypeIdentifier(legacyWorkflowID, "legacycli"), "application/json", []byte(output)),
+			}, nil
 		}).
 		AnyTimes()
 
@@ -952,36 +960,7 @@ func TestOSWorkflow_UnifiedTestAPI_SeveralInputDirs_ReportsEachDirectory(t *test
 			reported[projects[i].Path] = *projects[i].ProjectName
 		}
 	}
-	assert.Equal(t, projectNames, reported)
-}
-
-func fakeLegacyDepGraphs(t *testing.T, args []string, projectNames map[string]string) []workflow.Data {
-	t.Helper()
-
-	var output bytes.Buffer
-	for dir, name := range projectNames {
-		if !slices.Contains(args, dir) {
-			continue
-		}
-		pkgID := name + "@1.0.0"
-		require.NoError(t, json.NewEncoder(&output).Encode(map[string]any{
-			"normalisedTargetFile": "package.json",
-			"targetFileFromPlugin": "package.json",
-			"depGraph": depgraphpayload.DepGraph{
-				SchemaVersion: "1.2.0",
-				PkgManager:    depgraphpayload.PackageManager{Name: "npm"},
-				Pkgs:          []depgraphpayload.Package{{Id: pkgID, Info: depgraphpayload.PackageInfo{Name: name, Version: "1.0.0"}}},
-				Graph: depgraphpayload.Graph{
-					RootNodeId: "root",
-					Nodes:      []depgraphpayload.Node{{NodeId: "root", PkgId: pkgID, Deps: []depgraphpayload.NodeRef{}}},
-				},
-			},
-		}))
-	}
-
-	return []workflow.Data{
-		workflow.NewData(workflow.NewTypeIdentifier(legacyWorkflowID, "legacycli"), "application/json", output.Bytes()),
-	}
+	assert.Equal(t, map[string]string{dirA: "project-a", dirB: "project-b"}, reported)
 }
 
 func TestOSWorkflow_JSONFileOutput(t *testing.T) {
