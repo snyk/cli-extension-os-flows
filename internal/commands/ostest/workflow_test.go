@@ -955,7 +955,6 @@ func TestOSWorkflow_UnifiedTestAPI_SeveralInputDirs_ReportsEachDirectory(t *test
 	assert.Equal(t, projectNames, reported)
 }
 
-// fakeLegacyDepGraphs answers like the legacy CLI: one dep graph for each directory named in its arguments.
 func fakeLegacyDepGraphs(t *testing.T, args []string, projectNames map[string]string) []workflow.Data {
 	t.Helper()
 
