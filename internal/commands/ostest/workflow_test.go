@@ -923,14 +923,12 @@ func TestOSWorkflow_UnifiedTestAPI_SeveralInputDirs_ReportsEachDirectory(t *test
 			if slices.Contains(cfg.GetStringSlice(configuration.RAW_CMD_ARGS), dirB) {
 				project = "project-b"
 			}
-			output := fmt.Sprintf(`{"normalisedTargetFile":"package.json","depGraph":{"schemaVersion":"1.2.0","pkgManager":{"name":"npm"},`+
-				`"pkgs":[{"id":"%[1]s@1.0.0","info":{"name":"%[1]s","version":"1.0.0"}}],`+
-				`"graph":{"rootNodeId":"root","nodes":[{"nodeId":"root","pkgId":"%[1]s@1.0.0","deps":[]}]}}}`, project)
+			output := fmt.Sprintf(`{"depGraph":{"pkgs":[{"info":{"name":%q}}]}}`, project)
 			return []workflow.Data{
 				workflow.NewData(workflow.NewTypeIdentifier(legacyWorkflowID, "legacycli"), "application/json", []byte(output)),
 			}, nil
 		}).
-		AnyTimes()
+		Times(2)
 
 	mockInvocationCtx := createMockInvocationCtxWithURL(t, ctrl, mockEngine, mockAPI.URL())
 	config := mockInvocationCtx.GetConfiguration()
@@ -938,7 +936,6 @@ func TestOSWorkflow_UnifiedTestAPI_SeveralInputDirs_ReportsEachDirectory(t *test
 	config.Set(outputworkflow.OutputConfigKeyJSON, true)
 	config.Set(flags.FlagFile, nil)
 	config.Set(configuration.INPUT_DIRECTORY, []string{dirA, dirB})
-	config.Set(configuration.RAW_CMD_ARGS, []string{"test", dirA, dirB, "--json"})
 
 	originalPollInterval := common.PollInterval
 	common.PollInterval = testapi.MinPollInterval
@@ -946,19 +943,15 @@ func TestOSWorkflow_UnifiedTestAPI_SeveralInputDirs_ReportsEachDirectory(t *test
 
 	results, err := ostest.OSWorkflow(mockInvocationCtx, []workflow.Data{})
 	require.NoError(t, err)
+	require.NotEmpty(t, results)
 
+	payload, ok := results[len(results)-1].GetPayload().([]byte)
+	require.True(t, ok)
+	var projects []definitions.LegacyVulnerabilityResponse
+	require.NoError(t, json.Unmarshal(payload, &projects))
 	reported := map[string]string{}
-	for _, result := range results {
-		if result.GetContentType() != ostest.ApplicationJSONContentType {
-			continue
-		}
-		payload, ok := result.GetPayload().([]byte)
-		require.True(t, ok)
-		var projects []definitions.LegacyVulnerabilityResponse
-		require.NoError(t, json.Unmarshal(payload, &projects))
-		for i := range projects {
-			reported[projects[i].Path] = *projects[i].ProjectName
-		}
+	for i := range projects {
+		reported[projects[i].Path] = *projects[i].ProjectName
 	}
 	assert.Equal(t, map[string]string{dirA: "project-a", dirB: "project-b"}, reported)
 }
