@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	"github.com/golang/mock/gomock"
 	"github.com/google/uuid"
 	"github.com/rs/zerolog"
+	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/orchestrator"
 	"github.com/snyk/go-application-framework/pkg/analytics"
 	"github.com/snyk/go-application-framework/pkg/apiclients/testapi"
 	"github.com/snyk/go-application-framework/pkg/configuration"
@@ -902,6 +904,56 @@ ignore: {}
 			assert.Contains(t, projectNames, "proj2")
 		})
 	}
+}
+
+func TestOSWorkflow_UnifiedTestAPI_SeveralInputDirs_ReportsEachDirectory(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockAPI := newMockAPIState(t)
+	defer mockAPI.Close()
+
+	dirA, dirB := t.TempDir(), t.TempDir()
+
+	mockEngine := mocks.NewMockEngine(ctrl)
+	mockEngine.EXPECT().
+		InvokeWithConfig(legacyWorkflowID, gomock.Any()).
+		DoAndReturn(func(_ workflow.Identifier, cfg configuration.Configuration) ([]workflow.Data, error) {
+			project := "project-a"
+			if slices.Contains(cfg.GetStringSlice(configuration.RAW_CMD_ARGS), dirB) {
+				project = "project-b"
+			}
+			output := fmt.Sprintf(`{"depGraph":{"pkgs":[{"info":{"name":%q}}]}}`, project)
+			return []workflow.Data{
+				workflow.NewData(workflow.NewTypeIdentifier(legacyWorkflowID, "legacycli"), "application/json", []byte(output)),
+			}, nil
+		}).
+		Times(2)
+
+	mockInvocationCtx := createMockInvocationCtxWithURL(t, ctrl, mockEngine, mockAPI.URL())
+	config := mockInvocationCtx.GetConfiguration()
+	config.Set(orchestrator.FlagUnifiedTestAPIOsCLI.Key, true)
+	config.Set(outputworkflow.OutputConfigKeyJSON, true)
+	config.Set(flags.FlagFile, nil)
+	config.Set(configuration.INPUT_DIRECTORY, []string{dirA, dirB})
+
+	originalPollInterval := common.PollInterval
+	common.PollInterval = testapi.MinPollInterval
+	t.Cleanup(func() { common.PollInterval = originalPollInterval })
+
+	results, err := ostest.OSWorkflow(mockInvocationCtx, []workflow.Data{})
+	require.NoError(t, err)
+	require.NotEmpty(t, results)
+
+	payload, ok := results[len(results)-1].GetPayload().([]byte)
+	require.True(t, ok)
+	var projects []definitions.LegacyVulnerabilityResponse
+	require.NoError(t, json.Unmarshal(payload, &projects))
+	reported := map[string]string{}
+	for i := range projects {
+		reported[projects[i].Path] = *projects[i].ProjectName
+	}
+	assert.Equal(t, map[string]string{dirA: "project-a", dirB: "project-b"}, reported)
 }
 
 func TestOSWorkflow_JSONFileOutput(t *testing.T) {
